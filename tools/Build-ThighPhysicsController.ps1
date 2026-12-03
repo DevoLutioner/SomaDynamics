@@ -6,7 +6,7 @@
     [string]$Configuration = 'Release',
 
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
-    [string]$Version = '1.0.4.0',
+    [string]$Version = '2.0.0.0',
 
     [string]$GameRoot = '',
 

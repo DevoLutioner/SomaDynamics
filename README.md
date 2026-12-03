@@ -1,4 +1,4 @@
-# Soma Dynamics｜形体动力学控制器 v1.0.4.0（本地候选版）
+# Soma Dynamics｜形体动力学控制器 v2.0
 
 Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）的统一形体
 物理控制器，分别提供匹配游戏的安装包，管理大腿、手臂、腹部、胸部和臀部。
@@ -8,6 +8,8 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 配置和现有安装。
 
 大腿、手臂和腹部现在以固定 60 Hz 积分。强度 0 清除这三个部位的摆动；动作响应 0 保留重力。胸臀继续使用游戏原生碰撞链，可在高级面板查看并接管实际骨骼系数。
+
+按 `Insert` 进入常用调节。三档舞蹈预设和五个部位位于首页，大腿页可直接调节小腿幅度。各档参数、低帧率结果和穿衣测试见 [MMD 实机验证](docs/MMD-VALIDATION.zh-CN.md)。
 
 ## 1.0 至 1.0.3.10 修复总览
 
@@ -50,12 +52,12 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 [`docs/USER_GUIDE.zh-CN.md`](docs/USER_GUIDE.zh-CN.md)
 
-本地候选构建的安装包位于 `packaging` 目录。
+从 [Soma Dynamics 2.0 发布页](https://github.com/DevoLutioner/SomaDynamics/releases/tag/v2.0) 下载匹配游戏的安装包。
 
 | 游戏 | 安装包 | 游戏内需要的依赖 |
 | --- | --- | --- |
-| Koikatu / Koikatsu Party（KK） | `SomaDynamics_1.0.4.0.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
-| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_1.0.4.0.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
+| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.0.0.0.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
+| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.0.0.0.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
 
 两版都需要 BepInEx 5，沿用同一插件 GUID 与卡片扩展数据格式。DLL 必须匹配游戏；
 把 KK 包或 DLL 改名为 KKS 不能转换版本。
@@ -72,7 +74,7 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 ### 全身控制
 
-展开顶部的「全身 Global」可查看五个部位的目标平均值。调整其中一项会将五个部位的该项目标设为同值。
+在「设置与文件」打开「全身联调」可查看五个部位的目标平均值。调整其中一项会将五个部位的该项目标设为同值。
 
 - `摆动强度 Swing`
 - `柔顺度 Softness`
@@ -92,7 +94,7 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 - 胸部、臀部：`启用参数接管` 只决定是否由插件覆盖原生链参数；关闭后恢复游戏原值，
   不会关闭游戏本身的碰撞物理。
 - 基础页只显示三项目标参数和当前部位复位。
-- 高级页显示求解器、逐骨和轴向参数。「预设文件 Profiles」提供 XML 导入和导出。
+- 高级页显示求解器、逐骨和轴向参数。「设置与文件」中的「预设文件」提供 XML 导入和导出。
 
 ### 默认值与预设
 
@@ -158,7 +160,7 @@ BPC 开发术语。完成迁移后，不需要同时启用以下旧插件：
 
 ## 兼容与数据版本
 
-- 插件版本：`1.0.4.0`
+- 插件版本：`2.0.0.0`
 - 卡片数据版本：`61`
 - XML 版本：`5`
 - GUID：`codex.koikatumanager.thighphysicscontroller`
@@ -187,11 +189,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Build-ThighPhysicsCo
 
 KK 产物：
 
-- `packaging\SomaDynamics_1.0.4.0\`
-- `packaging\SomaDynamics_1.0.4.0.zip`
-- `packaging\SomaDynamics_1.0.4.0.zip.sha256`
+- `packaging\SomaDynamics_2.0.0.0\`
+- `packaging\SomaDynamics_2.0.0.0.zip`
+- `packaging\SomaDynamics_2.0.0.0.zip.sha256`
 
-KKS 产物使用 `SomaDynamics_KKS_1.0.4.0` 前缀，具有相同的目录、ZIP 和 SHA-256 文件结构。
+KKS 产物使用 `SomaDynamics_KKS_2.0.0.0` 前缀，具有相同的目录、ZIP 和 SHA-256 文件结构。
 
 Issue #15 的失败对照、实际 KKS Unity 加载结果及验证范围见
 [`docs/ISSUE-15-VALIDATION.md`](docs/ISSUE-15-VALIDATION.md)。
