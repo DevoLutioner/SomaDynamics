@@ -75,10 +75,10 @@ DLL。如果这些文件已经是 `.disabled`，无需继续处理。
 
 ### 先选择匹配游戏的安装包
 
-| 游戏 | Soma Dynamics 2.0.1 安装包 | 依赖 |
+| 游戏 | Soma Dynamics 2.0.2 安装包 | 依赖 |
 | --- | --- | --- |
-| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.0.1.0.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
-| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.0.1.0.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
+| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.0.2.0.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
+| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.0.2.0.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
 
 两版的 DLL 都叫 `ThighPhysicsController.dll`，沿用同一插件 GUID 与卡片扩展数据格式。
 请按 ZIP 文件名选择；将 KK 的 ZIP 或 DLL 改名为 KKS 不能使其在 KKS 加载。
@@ -118,7 +118,7 @@ Soma Dynamics。
 启动日志位于 `BepInEx/LogOutput.log`。正常加载时可搜索：
 
 ```text
-Loading [Soma Dynamics 2.0.1.0]
+Loading [Soma Dynamics 2.0.2.0]
 Loading [MMD DynamicBone Stabilizer 1.2.1]
 MMD DynamicBone stabilization active
 ```
@@ -137,6 +137,8 @@ MMD DynamicBone stabilization active
 
 预设不会锁定求解模式。选择中档后仍可把大腿改成 Chain、手臂改成 Spring，或使用任何
 其他组合。预设会同时准备 Spring 与 Chain 的对应参数，因此切换后不会回到另一套旧数值。
+
+三档预设会同时调整五个部位。只想加强小腹时，直接点「常用调节 → 腹部」，确认「启用腹部物理」已勾选。播放同一段舞步，调高「动作响应」看换重心时的摆动，再用「摆动强度」调整整体幅度。
 
 ## 7. 三个基础参数
 

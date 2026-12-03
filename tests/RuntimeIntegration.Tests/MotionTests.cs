@@ -12,6 +12,8 @@ internal static partial class Program
         Run("thigh moves through rest after a dance stop", ThighStopRebound);
         Run("landing impulse survives a partial simulation tick", SubframeLanding);
         Run("MMD belly response preserves accents across the high range", BellyDanceResponse);
+        Run("belly motion remains visible across all dance levels", BellyPresetMotion);
+        Run("belly static gravity and maximum travel", BellyRestAndTravel);
         foreach (FleshPartId part in new[] { FleshPartId.Thigh, FleshPartId.Arm, FleshPartId.Belly })
         foreach (bool chain in new[] { false, true })
         {
@@ -88,6 +90,70 @@ internal static partial class Program
                 previous = current;
             }
         }
+    }
+
+    private static void BellyPresetMotion()
+    {
+        // Each floor is at least 40% above the measured 2.0.1 preset on this trajectory.
+        double[,] minimum = { { 0.0033, 0.0067, 0.0113 }, { 0.00155, 0.0049, 0.0103 } };
+        foreach (bool chain in new[] { false, true })
+        {
+            foreach (FleshFeelPreset preset in Enum.GetValues(typeof(FleshFeelPreset)))
+            {
+                double rms = MeasureMotion(FleshPartId.Belly, chain, 60, distance: 0.022f,
+                    configure: p => FleshTuning.ApplyFeelPreset(p, FleshPartId.Belly, preset));
+                Console.WriteLine("  belly {0} {1} RMS {2:G5}", chain ? "Chain" : "Spring", preset, rms);
+                Assert(rms >= minimum[chain ? 1 : 0, (int)preset], "missing abdominal dance amplitude at " + preset);
+            }
+            double tight = MeasureMotion(FleshPartId.Belly, chain, 60, 2f, distance: 0.022f,
+                configure: p => { FleshTuning.SetSoftness(p, FleshPartId.Belly, 0f); FleshTuning.SetMotionTarget(p, 2f); });
+            Console.WriteLine("  belly {0} tight 2/0/2 RMS {1:G5}", chain ? "Chain" : "Spring", tight);
+            Assert(tight >= (chain ? 0.00115 : 0.0047), "tight abdominal motion disappears at maximum response");
+        }
+    }
+
+    private static void BellyRestAndTravel()
+    {
+        // Static Y offsets measured with the shipped 2.0.1 solver on this same rig.
+        float[,] referenceSag = { { -0.0108293f, -0.0390160f }, { -0.0108746f, -0.0407812f } };
+        float saved = Time.deltaTime;
+        try
+        {
+            foreach (bool chain in new[] { false, true })
+            foreach (float response in new[] { 0f, 2f })
+            {
+                var rig = new GameObject("abdominal limits");
+                Transform anchor = Bone(rig.transform, "cf_j_spine03", Vector3.zero);
+                Vector3 rest = new Vector3(0f, -0.06f, 0f);
+                Transform bone = Bone(anchor, "cf_s_waist01", rest);
+                var p = ThighParams.CreatePartDefaults(FleshPartId.Belly);
+                p.GamePhysics = chain;
+                FleshTuning.ApplyLevelTargets(p, FleshPartId.Belly, 2f, 2f, response);
+                p.Gravity = p.Chain.Gravity = FleshParameterRanges.GravityMax;
+                p.Bones.Thigh01.Amp = p.ChainBones.Thigh01.Amp = FleshParameterRanges.BoneAmplitudeMax;
+                var component = rig.AddComponent<ThighFleshJiggle>();
+                component.Initialize(rig.AddComponent<ChaControl>(), p, FleshPartId.Belly);
+                Time.deltaTime = 1f / 60f;
+                Tick(component, 120);
+                Vector3 stationary = bone.localPosition - rest;
+                float expectedY = referenceSag[chain ? 1 : 0, response == 0f ? 0 : 1];
+                Assert(Math.Abs(stationary.y - expectedY) < 1e-6f, "static belly sag changed");
+                float peak = 0f;
+                for (int i = 0; i < 180; i++)
+                {
+                    anchor.localPosition = new Vector3(0.08f * (float)Math.Sin(i * 0.18f), 0f, 0f);
+                    Tick(component, 1);
+                    Vector3 offset = bone.localPosition - rest;
+                    Assert(offset.magnitude <= FleshSolverMath.BellyTotalOffsetLimit + 1e-5f, "maximum belly travel escaped its limit");
+                    peak = Math.Max(peak, (offset - stationary).magnitude);
+                }
+                Assert(response == 0f ? peak < 1e-5f : peak > 0.005f, "belly response at maximum gravity " + response);
+                // Maximum softness has a deliberately slow return even in 2.0.1.
+                Tick(component, 1200);
+                Assert((bone.localPosition - rest - stationary).magnitude < 1e-5f, "belly did not settle to its static gravity offset");
+            }
+        }
+        finally { Time.deltaTime = saved; }
     }
 
     private static void TimeDiscontinuities()
