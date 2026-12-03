@@ -115,7 +115,7 @@ internal static partial class Program
 
     private static float Animate(ThighFleshJiggle component, Transform first)
     {
-        // The first Chain particle is kinematic; measure the simulated children.
+        // Measure the skinning bones along the thigh.
         System.Collections.Generic.List<Transform> bones = new System.Collections.Generic.List<Transform>();
         for (Transform current = first; current != null; current = current.childCount == 0 ? null : current.GetChild(0))
             bones.Add(current);

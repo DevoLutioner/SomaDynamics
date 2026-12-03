@@ -25,6 +25,7 @@ internal sealed class FleshBone
     public Vector3 FilteredOffset;
     public Vector3 FilterInput;
     public Vector3 AccelSmoothed;
+    public Vector3 PendingAcceleration;
     public float PreviousDt = 1f / 60f;
     public Vector3 PreviousTilt;
     public int BoneIndex;
@@ -53,6 +54,8 @@ internal sealed class ChainParticle
     public float PreviousDt = 1f / 60f;
     public Vector3 LastAppliedLocal;
     public Vector3 PreviousFrameBase;
+    public Vector3 FrameVelocity, PendingThighImpulse;
+    public float FrameDuration;
     public Vector3 FrameBase;
     public Vector3 SimBase;
     public Vector3 PreviousOutput;

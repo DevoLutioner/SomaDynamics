@@ -34,9 +34,9 @@ FleshPhysicsController\
 ├─ tests\AssemblyCompatibility.Tests\  检查 DLL 的游戏与 Unity 类型引用
 ├─ tools\Summarize-FleshPerformance.ps1  按部位/求解器汇总 CPU 微秒基线
 ├─ tools\Build-ThighPhysicsController.ps1  构建 + 打包 + SHA-256
-├─ packaging\SomaDynamics_2.0.0.0\ 发行目录（含 README.zh-CN.md、CHANGELOG.md）
-├─ packaging\SomaDynamics_2.0.0.0.zip + .sha256
-├─ packaging\SomaDynamics_KKS_2.0.0.0.zip + .sha256
+├─ packaging\SomaDynamics_2.0.1.0\ 发行目录（含 README.zh-CN.md、CHANGELOG.md）
+├─ packaging\SomaDynamics_2.0.1.0.zip + .sha256
+├─ packaging\SomaDynamics_KKS_2.0.1.0.zip + .sha256
 ├─ README.md                        用户/功能说明
 ├─ CHANGELOG.md                     更新日志
 └─ DEVELOPMENT.md                   本文档
@@ -45,7 +45,7 @@ FleshPhysicsController\
 ## 关键标识（不要乱改）
 
 - GUID：`codex.koikatumanager.thighphysicscontroller`（旧卡数据兼容，不能变）
-- 插件版本：2.0.0.0（`BepInPlugin`，Git 标签 `v2.0`）
+- 插件版本：2.0.1.0（`BepInPlugin`，Git 标签 `v2.0.1`）
 - 显示名：Soma Dynamics（中文名“形体动力学控制器”）
 - 卡片数据版本：61（v60 为已移除的胸臀实验 Spring；v54 为已归档坏版本）
 - XML 版本：5
@@ -100,8 +100,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Build-ThighPhysicsCo
 汇总脚本分析。旧 Mono 不提供精确的逐线程分配计数，因此不能把观测到的零堆增量表述为
 “绝对零分配”。
 
-产物分别为 `packaging\SomaDynamics_2.0.0.0\` 和
-`packaging\SomaDynamics_KKS_2.0.0.0\`，并生成各自的 ZIP 与 SHA-256。
+产物分别为 `packaging\SomaDynamics_2.0.1.0\` 和
+`packaging\SomaDynamics_KKS_2.0.1.0\`，并生成各自的 ZIP 与 SHA-256。
 
 ## 安装与测试
 
@@ -116,7 +116,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Build-ThighPhysicsCo
 ## 日志格式速查
 
 ```text
-Loading [Soma Dynamics 2.0.0.0]
+Loading [Soma Dynamics 2.0.1.0]
 Flesh physics initialized: bones=8 part=Thigh
 Flesh physics initialized: bones=6 part=Arm
 Flesh physics initialized: bones=2 part=Belly

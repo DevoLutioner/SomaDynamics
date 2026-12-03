@@ -9,6 +9,8 @@ internal static partial class Program
         Run("native catch-up preserves particle history in world space", NativeHistory);
         Run("pause, hitch and teleport clear stale motion", TimeDiscontinuities);
         Run("native MMD response scales motion at unchanged damping", NativeDanceResponse);
+        Run("thigh moves through rest after a dance stop", ThighStopRebound);
+        Run("landing impulse survives a partial simulation tick", SubframeLanding);
         Run("MMD belly response preserves accents across the high range", BellyDanceResponse);
         foreach (FleshPartId part in new[] { FleshPartId.Thigh, FleshPartId.Arm, FleshPartId.Belly })
         foreach (bool chain in new[] { false, true })
@@ -103,7 +105,9 @@ internal static partial class Program
                 Time.deltaTime = 1f / 15f;
                 for (int i = 0; i < 12; i++)
                 {
-                    first.parent.localPosition += new Vector3(0.16f, 0f, 0f);
+                    // Every interval exceeds the old distance-only cut threshold.
+                    // Vary speed smoothly so a physical acceleration response is observable.
+                    first.parent.localPosition += new Vector3(0.16f + 0.018f * (float)Math.Sin(i * 0.6), 0f, 0f);
                     Tick(component, 1);
                 }
                 Assert(Math.Abs(distal.localPosition.x - rest.x) > 1e-5,
@@ -119,6 +123,63 @@ internal static partial class Program
                 Time.deltaTime = 1f / 60f;
                 Tick(component, 3);
                 Assert(Math.Abs(distal.localPosition.x - rest.x) < 1e-5, "resume replayed the teleport");
+            }
+        }
+        finally { Time.deltaTime = saved; }
+    }
+
+    private static void SubframeLanding()
+    {
+        double remainder = 0;
+        Vector3 pending = Vector3.zero;
+        float half = 1f / 120f;
+        var hit = new FleshSimulationFrame(half, ref remainder);
+        Assert(hit.Count == 0 && hit.FirstTickInput(Vector3.one * 2f, ref pending).sqrMagnitude == 0f,
+            "partial tick advanced early");
+        var still = new FleshSimulationFrame(half, ref remainder);
+        Assert(still.Count == 1 && (still.FirstTickInput(Vector3.zero, ref pending) - Vector3.one).sqrMagnitude < 1e-8f,
+            "landing disappeared between two render frames");
+    }
+
+    private static void ThighStopRebound()
+    {
+        float saved = Time.deltaTime;
+        try
+        {
+            foreach (int rate in new[] { 20, 60, 120 })
+            foreach (bool chain in new[] { false, true })
+            {
+                var root = new GameObject("dance landing");
+                Transform upper = Thigh(root.transform, "L");
+                var control = root.AddComponent<ChaControl>();
+                var component = root.AddComponent<ThighFleshJiggle>();
+                var p = FleshTuning.CreateFeelPreset(FleshPartId.Thigh, FleshFeelPreset.Dance);
+                p.GamePhysics = chain;
+                component.Initialize(control, p, FleshPartId.Thigh);
+                Time.deltaTime = 1f / rate;
+                Tick(component, rate / 2);
+                float rest = upper.localPosition.x;
+                for (int i = 1; i <= rate / 2; i++)
+                {
+                    float t = i / (float)rate;
+                    upper.parent.localPosition = new Vector3(0.24f * t * t, 0f, 0f);
+                    Tick(component, 1);
+                }
+                float positive = 0f, negative = 0f, tail = 0f;
+                for (int i = 1; i <= rate * 2; i++)
+                {
+                    Tick(component, 1);
+                    float x = upper.localPosition.x - rest;
+                    if (i < rate * 0.65f)
+                    {
+                        positive = Math.Max(positive, x);
+                        negative = Math.Min(negative, x);
+                    }
+                    if (i > rate) tail = Math.Max(tail, Math.Abs(x));
+                }
+                Assert(positive > 0.001f && negative < -0.00015f &&
+                    tail < positive * 0.07f, "thigh stop at " + rate + " FPS (chain=" + chain +
+                    "): peaks " + positive + ", " + negative + ", tail " + tail);
             }
         }
         finally { Time.deltaTime = saved; }

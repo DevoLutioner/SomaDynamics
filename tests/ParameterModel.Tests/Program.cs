@@ -147,7 +147,13 @@ internal static class Program
         var atHigh = NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 1);
         Near(atDefault.Damping, atHigh.Damping, "native response preserves damping");
         Near(atDefault.Elasticity, atHigh.Elasticity, "native response preserves return frequency");
-        True(atHigh.Damping >= 0.23f, "loose MMD breast controls retain damping");
+        var baseBone = NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 0);
+        var tip = NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 2);
+        True(baseBone.Damping >= 0.23f && baseBone.Damping > atHigh.Damping &&
+            atHigh.Damping > tip.Damping && tip.Damping >= 0.10f, "chest base stays supported while the tip rebounds");
+        native.Softness = 2f;
+        True(NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 2).Damping >= 0.30f,
+            "maximum custom softness keeps terminal damping");
         profile.Bra[6].AdvancedOverride = true;
         profile.SetTargetsAll(1f, 1f, 1.5f, false, false, true);
         True(profile.Bra[6].AdvancedOverride, "global MMD response preserves raw bone ownership");

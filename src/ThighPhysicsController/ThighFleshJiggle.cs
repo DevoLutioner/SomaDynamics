@@ -754,6 +754,12 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         float stiffness = Mathf.Clamp01(shared.Stiffness);
         float springRate = Mathf.Lerp(Mathf.Clamp01(shared.Elasticity), 1f, stiffness * 0.12f);
         float restore = 1f - (float)Math.Pow(1f - springRate, 0.05f + 0.95f * frequency);
+        bool thigh = _partId == FleshPartId.Thigh;
+        if (thigh)
+        {
+            retention = 0.96f * (1f - Mathf.Clamp01(shared.Damping));
+            restore = FleshSpringSolver.ThighReturn(shared.Elasticity, stiffness, frequency);
+        }
         bool belly = _partId == FleshPartId.Belly;
         float bellyGain = belly ? FleshSolverMath.BellyDrive(ParamsRef.MotionGain) : 1f;
         if (belly) retention *= 0.78f;
@@ -837,8 +843,10 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                 (2f / (dt + flesh.PreviousDt)));
             acceleration.x *= 1.25f;
             acceleration.z *= 1.25f;
+            Vector3 firstAcceleration = thigh
+                ? frame.FirstTickInput(acceleration, ref flesh.PendingAcceleration) : acceleration;
             Vector3 lever = toBody * (baseWorld - flesh.Parent.position);
-            float limit = 0.009f * (0.4f + weight) * amp * (1f - shared.Stiffness * 0.4f);
+            float limit = (thigh ? 0.022f : 0.009f) * (0.4f + weight) * amp * (1f - shared.Stiffness * 0.4f);
             for (int tick = 0; tick < frame.Count; tick++)
             {
                 Vector3 sample = Vector3.Lerp(flesh.FrameBase, baseWorld, frame.Fraction(tick));
@@ -846,16 +854,26 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                 flesh.PrevBaseWorld = sample;
                 move.x *= 1.25f;
                 move.z *= 1.25f;
-                flesh.AccelSmoothed = Vector3.Lerp(flesh.AccelSmoothed, acceleration, ParamsRef.MotionSmooth);
+                flesh.AccelSmoothed = Vector3.Lerp(flesh.AccelSmoothed, tick == 0 ? firstAcceleration : acceleration, ParamsRef.MotionSmooth);
                 Vector3 angularChange = angular - flesh.AngularVelBody;
                 flesh.AngularVelBody = Vector3.Lerp(flesh.AngularVelBody, angular, ParamsRef.MotionSmooth);
-                Vector3 drive = (Vector3.ClampMagnitude(flesh.AccelSmoothed, 40f) * 0.00025f -
-                    Vector3.Cross(angularChange, lever) * 0.035f) * driveScale;
-                Vector3 carry = move * (shared.Inert * driveScale);
-                Vector3 speed = (flesh.Offset - flesh.PrevOffset) * retention;
-                flesh.PrevOffset = flesh.Offset + carry;
                 flesh.RenderPreviousOffset = flesh.FilteredOffset;
-                flesh.Offset = Vector3.ClampMagnitude((flesh.Offset + speed + carry + drive) * (1f - restore), 0.03f);
+                if (thigh)
+                {
+                    Vector3 impulse = -Vector3.ClampMagnitude(flesh.AccelSmoothed, 40f)
+                        * (FleshSimulationFrame.Step * FleshSimulationFrame.Step * driveScale);
+                    flesh.Offset = FleshSpringSolver.StepThigh(flesh.Offset, ref flesh.PrevOffset,
+                        impulse, retention, restore, 0.05f);
+                }
+                else
+                {
+                    Vector3 drive = (Vector3.ClampMagnitude(flesh.AccelSmoothed, 40f) * 0.00025f -
+                        Vector3.Cross(angularChange, lever) * 0.035f) * driveScale;
+                    Vector3 carry = move * (shared.Inert * driveScale);
+                    Vector3 speed = (flesh.Offset - flesh.PrevOffset) * retention;
+                    flesh.PrevOffset = flesh.Offset + carry;
+                    flesh.Offset = Vector3.ClampMagnitude((flesh.Offset + speed + carry + drive) * (1f - restore), 0.03f);
+                }
                 flesh.FilteredOffset = belly ? FleshSolverMath.FilterBellyOutput(
                     ref flesh.FilterInput, flesh.FilteredOffset, flesh.Offset) : flesh.Offset;
                 flesh.PreviousTilt = flesh.RotSmoothed;
@@ -894,7 +912,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         {
             FleshBone flesh = _bones[i];
             if (!flesh.PhysicsActive) continue;
-            float rotAmp = ParamsRef.Bones.GetRotAmp(flesh.BoneIndex);
+            float rotAmp = ParamsRef.Bones.GetRotAmp(flesh.BoneIndex) * (thigh ? 0.40f : 1f);
             if (rotAmp > 0f && weight > 0f)
             {
                 if (ParamsRef.Bones.GetRotCalc(flesh.BoneIndex) && flesh.AimChild != null)
@@ -953,6 +971,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         float range = FleshSolverMath.TargetRangeScale(parameters.Weight, motion);
         // Simulate relative to the animated pose. Strength is applied once on
         // output, while motion gain and inertia control only the animated drive.
+        bool thigh = _partId == FleshPartId.Thigh;
         bool belly = _partId == FleshPartId.Belly;
         float drive = (belly ? 1f : ParamsRef.MotionGain) * parameters.Inert;
         float bellyGain = belly ? FleshSolverMath.BellyDrive(ParamsRef.MotionGain) : 1f;
@@ -961,6 +980,9 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         float axial = FleshChainSolver.ComputeSegmentAxialStrength(parameters, step);
         float lateral = FleshChainSolver.ComputeSegmentLateralStrength(parameters, step);
         float singleReturn = FleshChainSolver.ComputeSingleParticleReturnStrength(parameters, step);
+        float thighReturn = thigh ? FleshSpringSolver.ThighReturn(parameters.Elasticity,
+            parameters.Stiffness, parameters.JitterFreq) : 0f;
+        if (thigh) retention *= 0.91f;
         Vector3 gravity = new Vector3(0f, -parameters.Gravity * 0.016f, 0f);
         Vector3 bellySag = belly ? gravity * ((1f - singleReturn) / Mathf.Max(0.01f, singleReturn)) : Vector3.zero;
         if (belly) gravity = Vector3.zero;
@@ -1000,10 +1022,11 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                 p.PreviousFrameBase = p.FrameBase;
                 p.FrameBase = p.Bone.position;
                 if (IsNan(p.FrameBase)) { valid = false; break; }
+                if (thigh) AdvanceThighParticle(p, frame, dt, drive, retention, thighReturn, gravity, range);
             }
             if (!valid) { BuildChains(); break; }
             bool single = chain.Particles.Count == 1;
-            for (int tick = 0; tick < frame.Count; tick++)
+            for (int tick = 0; !thigh && tick < frame.Count; tick++)
             {
                 float fraction = frame.Fraction(tick);
                 Vector3 sampleAnchor = Vector3.Lerp(chain.PrevAnchorPos, anchor, fraction);
@@ -1018,8 +1041,8 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                     Vector3 target = Vector3.Lerp(p.PreviousFrameBase, p.FrameBase, fraction);
                     Vector3 carry = target - p.SimBase;
                     p.SimBase = target;
-                    p.PreviousOutput = p.Output;
                     float amp = ParamsRef.ChainBones.GetAmp(p.BoneIndex);
+                    p.PreviousOutput = p.Output;
                     if ((!single && j == 0) || amp <= 0f)
                     {
                         p.Position = p.PrevPosition = target;
@@ -1057,10 +1080,33 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         }
     }
 
+    private void AdvanceThighParticle(ChainParticle p, FleshSimulationFrame frame, float dt,
+        float drive, float retention, float restore, Vector3 gravity, float range)
+    {
+        Vector3 velocity = (p.FrameBase - p.PreviousFrameBase) / dt;
+        Vector3 acceleration = p.FrameDuration > 0f
+            ? (velocity - p.FrameVelocity) * (2f / (p.FrameDuration + dt)) : Vector3.zero;
+        p.FrameVelocity = velocity;
+        p.FrameDuration = dt;
+        if (ParamsRef.ChainBones.GetAmp(p.BoneIndex) <= 0f)
+        {
+            p.Output = p.PreviousOutput = p.PendingThighImpulse = Vector3.zero;
+            return;
+        }
+
+        const float step = FleshSimulationFrame.Step;
+        Vector3 impulse = -Vector3.ClampMagnitude(acceleration, 40f) * (step * step * drive);
+        Vector3 first = frame.FirstTickInput(impulse, ref p.PendingThighImpulse);
+        for (int tick = 0; tick < frame.Count; tick++)
+            p.Output = FleshSpringSolver.StepThigh(p.Output, ref p.PreviousOutput,
+                (tick == 0 ? first : impulse) + gravity, retention, restore, 0.05f * range);
+    }
+
     private void WriteChainOutputs(SideChain chain, Transform character, float alpha,
         float weight, float range, bool yieldRotations)
     {
         bool single = chain.Particles.Count == 1;
+        bool thigh = _partId == FleshPartId.Thigh;
         for (int j = 0; j < chain.Particles.Count; j++)
         {
             ChainParticle p = chain.Particles[j];
@@ -1069,6 +1115,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             local = Vector3.Scale(local, ParamsRef.ChainBones.GetAxis(p.BoneIndex)) * (amp * weight);
             float distal = !single && p.BoneIndex == _distalIndex ? 0.6f : 1f;
             float limit = (0.02f + 0.01f * amp) * distal * range;
+            if (thigh && p.BoneIndex == 0) limit *= 0.55f;
             p.VisibleOffset = character.TransformDirection(Vector3.ClampMagnitude(local, limit));
         }
         for (int j = 0; j < chain.Particles.Count; j++)
@@ -1076,14 +1123,14 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             ChainParticle p = chain.Particles[j];
             Transform parent = p.Bone.parent;
             bool canAim = j + 1 < chain.Particles.Count && ParamsRef.ChainBones.GetRotCalc(p.BoneIndex);
-            float rotAmp = ParamsRef.ChainBones.GetRotAmp(p.BoneIndex);
+            float rotAmp = ParamsRef.ChainBones.GetRotAmp(p.BoneIndex) * (thigh ? 0.35f : 1f);
             float amp = ParamsRef.ChainBones.GetAmp(p.BoneIndex);
             bool aim = canAim && !yieldRotations && rotAmp > 0f && amp > 0f;
-            Vector3 translation = p.VisibleOffset * (aim ? 0.5f : 1f);
-            if (single || j > 0)
+            Vector3 translation = p.VisibleOffset * (aim && !thigh ? 0.5f : 1f);
+            if (single || j > 0 || (thigh && amp > 0f))
             {
                 Vector3 baseWorld = parent == null ? p.BaseLocal : parent.TransformPoint(p.BaseLocal);
-                p.Bone.position = baseWorld + translation;
+                p.Bone.position = (thigh && amp > 0f ? p.FrameBase : baseWorld) + translation;
                 if (_partId == FleshPartId.Belly)
                 {
                     float limit = FleshSolverMath.BellyLocalTravel(weight, amp, FleshTuning.GetMotionTarget(ParamsRef));
