@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 
 namespace ThighPhysicsController;
 
@@ -22,6 +23,20 @@ internal struct FleshSimulationFrame
         Count = (int)Math.Floor(elapsed * 60d + 1e-6);
         remainder = Math.Max(0d, elapsed - Count / 60d);
         Alpha = (float)(remainder * 60d);
+    }
+
+    // A brief change in velocity can fall wholly between two simulation ticks.
+    // Carry its time-weighted share into the next tick, including at 120+ FPS.
+    public Vector3 FirstTickInput(Vector3 input, ref Vector3 pending)
+    {
+        if (Count == 0)
+        {
+            pending += input * (_duration / Step);
+            return Vector3.zero;
+        }
+        Vector3 first = pending + input * (_first / Step);
+        pending = input * Alpha;
+        return first;
     }
 
     public float Fraction(int index)

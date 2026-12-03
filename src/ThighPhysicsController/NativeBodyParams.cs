@@ -344,8 +344,13 @@ internal static class NativeBodyTuning
             // A loose chest should carry the dance accents without ringing on every VMD key.
             float loose = Mathf.Clamp01(Mathf.Max((value.Strength - 0.5f) * 2f,
                 (value.Softness - 0.75f) * 2f));
-            result.Damping = Mathf.Lerp(result.Damping, Mathf.Max(result.Damping, 0.32f), loose);
-            result.Elasticity = Mathf.Lerp(result.Elasticity, Mathf.Max(result.Elasticity, 0.085f), loose);
+            // Keep support at the base while letting the tip rebound after a stop.
+            float dampingFloor = index == 0 ? 0.32f : index == 1 ? 0.22f : 0.14f;
+            float enhanced = Mathf.Clamp01(Mathf.Max(value.Strength, value.Softness) - 1f);
+            dampingFloor = Mathf.Lerp(dampingFloor, 0.32f, enhanced);
+            float returnFloor = index == 0 ? 0.085f : 0.072f;
+            result.Damping = Mathf.Lerp(result.Damping, Mathf.Max(result.Damping, dampingFloor), loose);
+            result.Elasticity = Mathf.Lerp(result.Elasticity, Mathf.Max(result.Elasticity, returnFloor), loose);
         }
         return result;
     }
@@ -446,6 +451,6 @@ internal static class NativeBodyTuning
         float support = wear == 2 ? 1f : wear == 1 ? 0.5f : 0f;
         SetTargets(value, part, FleshTuning.Level(preset, 0.52f, 0.70f, 0.88f) - 0.10f * support,
             FleshTuning.Level(preset, 0.64f, 0.75f, 0.84f) - 0.065f * support,
-            FleshTuning.Level(preset, 0.54f, 0.86f, 1.22f) - 0.12f * support);
+            FleshTuning.Level(preset, 0.58f, 0.98f, 1.62f) - 0.14f * support);
     }
 }

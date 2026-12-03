@@ -75,10 +75,10 @@ DLL。如果这些文件已经是 `.disabled`，无需继续处理。
 
 ### 先选择匹配游戏的安装包
 
-| 游戏 | Soma Dynamics 2.0 安装包 | 依赖 |
+| 游戏 | Soma Dynamics 2.0.1 安装包 | 依赖 |
 | --- | --- | --- |
-| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.0.0.0.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
-| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.0.0.0.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
+| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.0.1.0.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
+| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.0.1.0.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
 
 两版的 DLL 都叫 `ThighPhysicsController.dll`，沿用同一插件 GUID 与卡片扩展数据格式。
 请按 ZIP 文件名选择；将 KK 的 ZIP 或 DLL 改名为 KKS 不能使其在 KKS 加载。
@@ -109,7 +109,7 @@ Soma Dynamics。
 ## 5. 第一次启动
 
 1. 启动游戏或 CharaStudio，并加载一个角色。
-2. 按 `Insert` 打开 Soma Dynamics。
+2. 按 `Insert` 打开 Soma Dynamics。按住右下角「拖动缩放」可调宽高，拖标题栏可移动面板。松手后会保存尺寸，切换页面或重启游戏后继续沿用。
 3. 在「常用调节」直接点击「中 · 律动」，再点要微调的部位。「高级调节」提供逐骨控制，「设置与文件」提供全身联调、默认值、Timeline 和 XML。
 4. 普通摆姿或日常动画可为大腿、手臂和腹部选择 `Spring`；MMD 舞蹈可按部位选择
    `Chain`。三个部位可以自由组合。
@@ -118,7 +118,7 @@ Soma Dynamics。
 启动日志位于 `BepInEx/LogOutput.log`。正常加载时可搜索：
 
 ```text
-Loading [Soma Dynamics 2.0.0.0]
+Loading [Soma Dynamics 2.0.1.0]
 Loading [MMD DynamicBone Stabilizer 1.2.1]
 MMD DynamicBone stabilization active
 ```
@@ -150,7 +150,7 @@ MMD DynamicBone stabilization active
 
 ### 动作响应 Motion response
 
-动作响应调节 MMD 躯干移动和转向带出的摆幅。大腿、手臂和腹部在 0 时保留重力，0.2 对应高级参数的动作增益 1。腹部过滤快速交替的微动，并把增强区的摆幅限制在这根短骨的局部行程内。
+大腿的动作响应调节落脚、换重心和急停时的弹动。动作停在同一姿态后，大腿仍会越过原位再收稳。胸部末端也会随停拍回摆。大腿、手臂和腹部在 0 时保留重力，0.2 对应高级参数的动作增益 1。腹部过滤快速交替的微动，并把增强区的摆幅限制在这根短骨的局部行程内。
 胸臀独立缩放动作输入，0.5 对应原生链的参考增益。调高响应会加强跟拍的摆动，同时保留当前的逐骨阻尼和回弹速度。逐骨覆盖开启时也可使用动作响应。
 
 调整舞蹈时，可以先循环一次转身接停拍。要让转身更明显，调该部位的「动作响应」。若胸部停拍后仍有多次余震，打开胸部高级页，从当前生效值开始逐骨编辑，调高阻尼。
