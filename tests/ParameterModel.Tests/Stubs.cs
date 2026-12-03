@@ -36,6 +36,8 @@ namespace UnityEngine
             }
         }
 
+        public static Vector3 Lerp(Vector3 a, Vector3 b, float t) { return a + (b - a) * Mathf.Clamp01(t); }
+
         public static Vector3 zero => new Vector3(0f, 0f, 0f);
 
         public static Vector3 operator +(Vector3 a, Vector3 b)
@@ -101,6 +103,8 @@ namespace UnityEngine
             }
             return Clamp01((value - a) / (b - a));
         }
+
+        public static float Min(float a, float b) { return System.Math.Min(a, b); }
 
         public static float Max(float a, float b)
         {

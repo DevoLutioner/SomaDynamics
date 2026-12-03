@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using HarmonyLib;
 using UnityEngine;
 
 namespace ThighPhysicsController;
@@ -66,6 +67,15 @@ internal sealed class NativeDynamicBoneBridge
         if (!target.enabled)
             target.enabled = true;
 
+        NativeMotionFrame motionFrame;
+        if (!MotionFrames.TryGetValue(target, out motionFrame))
+            MotionFrames.Add(target, motionFrame = new NativeMotionFrame());
+        motionFrame.MotionDrive = NativeBodyTuning.MotionDrive(value.MotionResponse);
+        if (!FleshValue.IsFinite(target.UpdateRate) || target.UpdateRate <= 0f) target.UpdateRate = 60f;
+        // DynamicBone discards the outstanding fraction when it hits its loop cap.
+        // Allow one spare step for a partial tick carried in from the previous frame.
+        int catchUpSteps = (int)Math.Ceiling(Math.Min(24d, target.UpdateRate * FleshSimulationFrame.MaxSteps / 60d)) + 1;
+        target.HeavyLoopMaxCount = Math.Max(target.HeavyLoopMaxCount, catchUpSteps);
         target.setGravity(0, new Vector3(0f,
             FleshValue.Clamp(value.Gravity, -FleshParameterRanges.NativeGravityMax,
                 FleshParameterRanges.NativeGravityMax, 0f), 0f), true);
@@ -99,11 +109,14 @@ internal sealed class NativeDynamicBoneBridge
         for (int i = 0; i < pattern.Params.Count; i++)
         {
             DynamicBone_Ver02.BoneParameter parameter = pattern.Params[i];
-            NativeBoneSpec spec;
-            int boneIndex;
-            if (!TryGetSpec(FleshPartId.Breast, parameter.Name, value, out spec, out boneIndex))
+            NativeBoneValues spec;
+            if (!TryGetSpec(FleshPartId.Breast, parameter.Name, value, out spec))
                 continue;
-            ApplySpec(parameter, spec, value);
+            parameter.IsRotationCalc = spec.Rotation;
+            parameter.Damping = spec.Damping;
+            parameter.Elasticity = spec.Elasticity;
+            parameter.Stiffness = spec.Stiffness;
+            parameter.Inert = spec.Inert;
             matched++;
         }
         // Match BPC exactly: copy the edited table to ParticlePtn and select it.
@@ -127,120 +140,36 @@ internal sealed class NativeDynamicBoneBridge
             DynamicBone_Ver02.Particle particle = particles[i];
             if (particle == null || particle.refTrans == null)
                 continue;
-            NativeBoneSpec spec;
-            int boneIndex;
-            if (!TryGetSpec(FleshPartId.Butt, particle.refTrans.name, value, out spec,
-                    out boneIndex))
+            NativeBoneValues spec;
+            if (!TryGetSpec(FleshPartId.Butt, particle.refTrans.name, value, out spec))
                 continue;
-            ApplySpec(particle, spec, value);
+            particle.IsRotationCalc = spec.Rotation;
+            particle.Damping = spec.Damping;
+            particle.Elasticity = spec.Elasticity;
+            particle.Stiffness = spec.Stiffness;
+            particle.Inert = spec.Inert;
             matched++;
         }
         return matched;
     }
 
-    private static bool TryGetSpec(FleshPartId part, string name, NativeBodyParams value,
-        out NativeBoneSpec spec, out int boneIndex)
+    private static bool TryGetSpec(FleshPartId part, string name, NativeBodyParams value, out NativeBoneValues spec)
     {
         string key = NativeBodyTuning.NormalizeBoneName(name);
+        int index = -1;
         if (part == FleshPartId.Breast)
         {
-            if (key == "cf_j_bust01_L")
-            {
-                spec = new NativeBoneSpec(false, 0.08f, 0.15f, 0.25f, 0.60f);
-                boneIndex = 0;
-                OverrideSpec(value, boneIndex, ref spec);
-                return true;
-            }
-            if (key == "cf_j_bust02_L" || key == "cf_j_bust03_L")
-            {
-                spec = new NativeBoneSpec(true, 0.05f, 0.08f, 0.07f, 0.50f);
-                boneIndex = key == "cf_j_bust02_L" ? 1 : 2;
-                OverrideSpec(value, boneIndex, ref spec);
-                return true;
-            }
+            if (key == "cf_j_bust01_L") index = 0;
+            else if (key == "cf_j_bust02_L") index = 1;
+            else if (key == "cf_j_bust03_L") index = 2;
         }
         else
         {
-            if (key == "cf_d_siri01_L")
-            {
-                spec = new NativeBoneSpec(false, 0.03f, 0.12f, 0.09f, 0.25f);
-                boneIndex = 0;
-                OverrideSpec(value, boneIndex, ref spec);
-                return true;
-            }
-            if (key == "cf_j_siri_L_01")
-            {
-                spec = new NativeBoneSpec(true, 0.03f, 0.08f, 0.05f, 0.25f);
-                boneIndex = 1;
-                OverrideSpec(value, boneIndex, ref spec);
-                return true;
-            }
+            if (key == "cf_d_siri01_L") index = 0;
+            else if (key == "cf_j_siri_L_01") index = 1;
         }
-        spec = default(NativeBoneSpec);
-        boneIndex = -1;
-        return false;
-    }
-
-    private static void OverrideSpec(NativeBodyParams value, int boneIndex,
-        ref NativeBoneSpec spec)
-    {
-        if (value == null || !value.AdvancedOverride)
-            return;
-        NativeBoneParams bone = value.GetBone(boneIndex);
-        spec = new NativeBoneSpec(bone.IsRotationCalc, bone.Damping, bone.Elasticity,
-            bone.Stiffness, bone.Inert);
-    }
-
-    private static void ApplySpec(DynamicBone_Ver02.BoneParameter target,
-        NativeBoneSpec spec, NativeBodyParams value)
-    {
-        if (value.AdvancedOverride)
-        {
-            target.IsRotationCalc = spec.Rotation;
-            target.Damping = spec.Damping;
-            target.Elasticity = spec.Elasticity;
-            target.Stiffness = spec.Stiffness;
-            target.Inert = spec.Inert;
-            return;
-        }
-        target.IsRotationCalc = spec.Rotation;
-        target.Damping = NativeBodyTuning.TuneSoftness(spec.Damping, value.Softness,
-            1.70f, 0.70f);
-        target.Elasticity = NativeBodyTuning.TuneSoftness(spec.Elasticity, value.Softness,
-            1.35f, 0.75f);
-        target.Stiffness = NativeBodyTuning.TuneSoftness(spec.Stiffness, value.Softness,
-            1.60f, 0.70f);
-        target.Inert = NativeBodyTuning.TargetInert(spec.Inert, value.MotionResponse);
-        NativeBodyTuning.ApplyStrengthTarget(ref target.Damping, ref target.Elasticity,
-            ref target.Stiffness, value.Strength);
-        NativeBodyTuning.ApplyMotionTarget(ref target.Damping, ref target.Elasticity,
-            ref target.Stiffness, value.MotionResponse);
-    }
-
-    private static void ApplySpec(DynamicBone_Ver02.Particle target,
-        NativeBoneSpec spec, NativeBodyParams value)
-    {
-        if (value.AdvancedOverride)
-        {
-            target.IsRotationCalc = spec.Rotation;
-            target.Damping = spec.Damping;
-            target.Elasticity = spec.Elasticity;
-            target.Stiffness = spec.Stiffness;
-            target.Inert = spec.Inert;
-            return;
-        }
-        target.IsRotationCalc = spec.Rotation;
-        target.Damping = NativeBodyTuning.TuneSoftness(spec.Damping, value.Softness,
-            1.70f, 0.70f);
-        target.Elasticity = NativeBodyTuning.TuneSoftness(spec.Elasticity, value.Softness,
-            1.35f, 0.75f);
-        target.Stiffness = NativeBodyTuning.TuneSoftness(spec.Stiffness, value.Softness,
-            1.60f, 0.70f);
-        target.Inert = NativeBodyTuning.TargetInert(spec.Inert, value.MotionResponse);
-        NativeBodyTuning.ApplyStrengthTarget(ref target.Damping, ref target.Elasticity,
-            ref target.Stiffness, value.Strength);
-        NativeBodyTuning.ApplyMotionTarget(ref target.Damping, ref target.Elasticity,
-            ref target.Stiffness, value.MotionResponse);
+        spec = index < 0 ? default(NativeBoneValues) : NativeBodyTuning.EffectiveBone(value, part, index);
+        return index >= 0;
     }
 
     private static void CopyToParticlePattern(DynamicBone_Ver02.BoneParameter source,
@@ -253,22 +182,50 @@ internal sealed class NativeDynamicBoneBridge
         target.Inert = source.Inert;
     }
 
-    private struct NativeBoneSpec
-    {
-        public readonly bool Rotation;
-        public readonly float Damping;
-        public readonly float Elasticity;
-        public readonly float Stiffness;
-        public readonly float Inert;
+    private static readonly Dictionary<DynamicBone_Ver02, NativeMotionFrame> MotionFrames =
+        new Dictionary<DynamicBone_Ver02, NativeMotionFrame>();
 
-        public NativeBoneSpec(bool rotation, float damping, float elasticity,
-            float stiffness, float inert)
+    // Native collisions, shape limits and transform writes stay in DynamicBone.
+    // It normally applies the whole root delta to the first tick and zeroes it for
+    // all catch-up ticks. Express each tick's particle history relative to the
+    // final pose so native constraints see the intermediate pose's relative motion.
+    [HarmonyPatch(typeof(DynamicBone_Ver02), "UpdateDynamicBones")]
+    private static class SampleNativeFrame
+    {
+        private static void Prefix(DynamicBone_Ver02 __instance, float __0,
+            float ___UpdateTime, Vector3 ___ObjectPrevPosition)
         {
-            Rotation = rotation;
-            Damping = damping;
-            Elasticity = elasticity;
-            Stiffness = stiffness;
-            Inert = inert;
+            NativeMotionFrame frame;
+            if (MotionFrames.TryGetValue(__instance, out frame))
+                frame.Begin(__instance, __0, ___UpdateTime, ___ObjectPrevPosition);
+        }
+    }
+
+    [HarmonyPatch(typeof(DynamicBone_Ver02), "UpdateParticles1")]
+    private static class SampleNativeStep
+    {
+        private static void Prefix(DynamicBone_Ver02 __instance,
+            List<DynamicBone_Ver02.Particle> ___Particles, ref Vector3 ___ObjectMove)
+        {
+            Apply(__instance, ___Particles, ref ___ObjectMove);
+        }
+
+        internal static void Apply(DynamicBone_Ver02 __instance, List<DynamicBone_Ver02.Particle> ___Particles,
+            ref Vector3 ___ObjectMove)
+        {
+            NativeMotionFrame frame;
+            if (MotionFrames.TryGetValue(__instance, out frame) && frame.Remaining > 0)
+                frame.Step(___Particles, ref ___ObjectMove);
+        }
+    }
+
+    [HarmonyPatch(typeof(DynamicBone_Ver02), "SkipUpdateParticles")]
+    private static class SampleSkippedNativeStep
+    {
+        private static void Prefix(DynamicBone_Ver02 __instance,
+            List<DynamicBone_Ver02.Particle> ___Particles, ref Vector3 ___ObjectMove)
+        {
+            SampleNativeStep.Apply(__instance, ___Particles, ref ___ObjectMove);
         }
     }
 
@@ -276,6 +233,8 @@ internal sealed class NativeDynamicBoneBridge
     {
         private readonly DynamicBone_Ver02 _target;
         private readonly bool _enabled;
+        private readonly int _loopLimit;
+        private readonly float _updateRate;
         private readonly Vector3 _gravity;
         private readonly List<BoneState> _parameters = new List<BoneState>();
         private readonly List<ParticleState> _particles = new List<ParticleState>();
@@ -284,6 +243,8 @@ internal sealed class NativeDynamicBoneBridge
         {
             _target = target;
             _enabled = target.enabled;
+            _loopLimit = target.HeavyLoopMaxCount;
+            _updateRate = target.UpdateRate;
             _gravity = target.Gravity;
             if (target.Patterns != null && target.Patterns.Count > 0)
             {
@@ -301,8 +262,11 @@ internal sealed class NativeDynamicBoneBridge
 
         public void Restore()
         {
+            MotionFrames.Remove(_target);
             if (_target == null)
                 return;
+            _target.HeavyLoopMaxCount = _loopLimit;
+            _target.UpdateRate = _updateRate;
             _target.setGravity(0, _gravity, true);
             if (_target.Patterns != null && _target.Patterns.Count > 0)
             {

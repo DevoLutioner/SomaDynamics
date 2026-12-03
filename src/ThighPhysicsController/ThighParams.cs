@@ -23,10 +23,10 @@ public sealed class ThighParams
     /// <summary>Dance/motion response multiplier, 0..10 (1 = natural reference).</summary>
     public float MotionGain = 1f;
 
-    /// <summary>Spring jitter/oscillation frequency (0..5, 1 = default).</summary>
+    /// <summary>Spring return-rate multiplier (0..5, 1 = reference).</summary>
     public float JitterFreq = 1f;
 
-    /// <summary>Spring motion-response smoothing (0.05..0.5; lower = smoother).</summary>
+    /// <summary>Spring motion-input smoothing per 60 Hz tick (0.05..1, lower = smoother).</summary>
     public float MotionSmooth = 0.25f;
 
     public ThighBoneParams Thigh00 = new ThighBoneParams();
@@ -442,6 +442,7 @@ public sealed class ThighParams
             data[prefix + "cb" + i + "_ax"] = amount.AxisX;
             data[prefix + "cb" + i + "_ay"] = amount.AxisY;
             data[prefix + "cb" + i + "_az"] = amount.AxisZ;
+            data[prefix + "cb" + i + "_rot"] = amount.RotAmp;
             data[prefix + "cb" + i + "_rc"] = amount.RotCalc;
         }
     }
@@ -474,6 +475,11 @@ public sealed class ThighParams
             {
                 amount.AxisZ = ReadFloat(data, prefix + "cb" + i + "_az", 0f,
                     FleshParameterRanges.AxisScaleMax, amount.AxisZ);
+            }
+            if (data.ContainsKey(prefix + "cb" + i + "_rot"))
+            {
+                amount.RotAmp = ReadFloat(data, prefix + "cb" + i + "_rot", 0f,
+                    FleshParameterRanges.RotationAmplitudeMax, amount.RotAmp);
             }
             if (data.ContainsKey(prefix + "cb" + i + "_rc"))
             {
@@ -510,6 +516,9 @@ public sealed class ThighParams
             leg.AxisZ = ReadFloat(data, prefix + "cb4_az", 0f,
                 FleshParameterRanges.AxisScaleMax, leg.AxisZ);
         }
+        if (data.ContainsKey(prefix + "cb4_rot"))
+            leg.RotAmp = ReadFloat(data, prefix + "cb4_rot", 0f,
+                FleshParameterRanges.RotationAmplitudeMax, leg.RotAmp);
         if (data.ContainsKey(prefix + "cb4_rc"))
         {
             leg.RotCalc = FleshValue.ConvertBoolean(data[prefix + "cb4_rc"], leg.RotCalc);

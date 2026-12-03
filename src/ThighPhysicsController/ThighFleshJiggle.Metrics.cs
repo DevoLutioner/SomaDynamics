@@ -102,7 +102,7 @@ public sealed partial class ThighFleshJiggle
                 _performanceMaxAllocatedBytes = allocated;
             }
         }
-        _performanceElapsed += Mathf.Min(Time.deltaTime, 0.05f);
+        _performanceElapsed += Time.deltaTime;
         if (_performanceElapsed < 5f)
         {
             return;

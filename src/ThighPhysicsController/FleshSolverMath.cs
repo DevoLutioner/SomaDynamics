@@ -33,42 +33,15 @@ internal static class FleshSolverMath
         return angle;
     }
 
-    /// <summary>Returns the middle value without averaging away valid motion.</summary>
-    public static float Median3(float a, float b, float c)
+    public static bool IsPoseCut(Vector3 delta, Vector3 lastVelocity, float dt, float threshold)
     {
-        if (a > b)
-        {
-            float swap = a;
-            a = b;
-            b = swap;
-        }
-        if (b > c)
-        {
-            b = c;
-        }
-        return a > b ? a : b;
-    }
-
-    public static Vector3 Median3(Vector3 a, Vector3 b, Vector3 c)
-    {
-        return new Vector3(Median3(a.x, b.x, c.x), Median3(a.y, b.y, c.y),
-            Median3(a.z, b.z, c.z));
-    }
-
-    /// <summary>
-    /// A Timeline/root teleport must never become a physics impulse. Flesh-bone local
-    /// coordinates do not change when the whole character moves, so this guard is
-    /// deliberately based on the chain anchor's world-space delta.
-    /// </summary>
-    public static bool IsChainAnchorTeleport(float distance, float angleDegrees)
-    {
-        if (float.IsNaN(distance) || float.IsInfinity(distance) ||
-            float.IsNaN(angleDegrees) || float.IsInfinity(angleDegrees))
-        {
-            return true;
-        }
-        return distance > ChainTeleportDistance ||
-               Math.Abs(angleDegrees) > ChainTeleportAngle;
+        float squared = delta.sqrMagnitude;
+        if (!FleshValue.IsFinite(squared)) return true;
+        if (squared <= threshold * threshold) return false;
+        // A long frame of established fast animation may travel farther than a
+        // cut threshold. Keep abrupt starts, direction changes and large jumps protected.
+        if (dt <= 1f / 60f || squared > 16f * threshold * threshold) return true;
+        return (delta - lastVelocity * dt).sqrMagnitude > threshold * threshold;
     }
 
     public static Vector3 ClampBellyBase(Vector3 stableBase, Vector3 candidate)
@@ -108,28 +81,17 @@ internal static class FleshSolverMath
     }
 
     /// <summary>
-    /// Fraction of animated root motion carried into a chain particle. A larger
-    /// target deliberately means less following and therefore more visible lag.
-    /// </summary>
-    public static float MotionFollowFraction(float target)
-    {
-        target = FleshValue.Clamp(target, 0f, FleshParameterRanges.TargetMax, 0.2f);
-        return Mathf.Lerp(0.92f, 0.05f, Mathf.Clamp01(target));
-    }
-
-    /// <summary>
     /// Converts the legacy chain frequency control into a bounded return-force
     /// response. The old linear multiplication made low-frequency presets lose
     /// most of their stiffness (the default thigh used only 20% of it). A square
-    /// root curve restores useful low-frequency motion while preserving the two
-    /// important compatibility points: zero still disables the return force and
-    /// one-or-higher never exceeds the old normalized maximum.
+    /// root curve keeps low frequencies useful and the enhanced range distinct.
+    /// The final constraint strengths are bounded after applying stiffness or elasticity.
     /// </summary>
     public static float ChainReturnResponse(float frequency)
     {
         frequency = FleshValue.Clamp(frequency, 0f,
             FleshParameterRanges.JitterFrequencyMax, 1f);
-        return (float)Math.Sqrt(Mathf.Clamp01(frequency));
+        return (float)Math.Sqrt(frequency);
     }
 
     public static float TargetRangeScale(float strength, float motionTarget)
@@ -146,6 +108,41 @@ internal static class FleshSolverMath
         return Mathf.Lerp(naturalRange, 2f, extra);
     }
 
+    // Belly excursions have little physical travel. Use a soft knee so that
+    // raising response keeps changing dance accents instead of flattening them.
+    public static float BellyDrive(float gain)
+    {
+        gain = FleshValue.Clamp(gain, 0f, FleshParameterRanges.MotionGainMax, 1f);
+        if (gain <= 1f) return gain;
+        float extra = gain - 1f;
+        return 1f + extra / (1f + 0.22f * extra);
+    }
+
+    // Two fixed-step poles pass the broad torso accent and attenuate the fast
+    // alternating inputs that appear between closely spaced VMD keys.
+    public static Vector3 FilterBellyOutput(ref Vector3 first, Vector3 previous, Vector3 target)
+    {
+        first = Vector3.Lerp(first, target, 0.32f);
+        return Vector3.Lerp(previous, first, 0.32f);
+    }
+
+    public static float BellyLocalTravel(float strength, float amplitude, float motion)
+    {
+        // cf_s_waist01 is a short abdominal deformation bone. Its displacement
+        // limit belongs in rig-local units so character and Studio scale cancel.
+        float boneScale = amplitude / (0.5f + 0.5f * amplitude);
+        return Mathf.Min(BellyTotalOffsetLimit, (0.0035f + 0.0065f * motion) * strength * boneScale);
+    }
+
+    public static Vector3 LimitBellyMotion(Vector3 offset, float limit)
+    {
+        float knee = limit * 0.5f;
+        float length = offset.magnitude;
+        if (length <= knee || knee <= 0f) return knee > 0f ? offset : Vector3.zero;
+        float excess = length - knee;
+        return offset * ((knee + excess / (1f + excess / knee)) / length);
+    }
+
     public static float SingleParticleReturnStrength(ChainParams parameters)
     {
         float jitterResponse = ChainReturnResponse(parameters.JitterFreq);
@@ -160,20 +157,5 @@ internal static class FleshSolverMath
         dt = FleshValue.Clamp(dt, 1f / 240f, 0.05f, 1f / 60f);
         double referenceSteps = dt * 60d;
         return 1f - (float)Math.Pow(1f - referenceStrength, referenceSteps);
-    }
-
-    public static float ChainMotionTimeScale(FleshPartId part, float dt)
-    {
-        if (part != FleshPartId.Thigh)
-        {
-            return 1f;
-        }
-        dt = FleshValue.Clamp(dt, 1f / 240f, 0.05f, 1f / 60f);
-        float step = dt * 60f;
-        if (step >= 1f)
-        {
-            return Mathf.Lerp(1f, 1.4f, Mathf.Clamp01(step - 1f));
-        }
-        return Mathf.Lerp(0.8f, 1f, Mathf.InverseLerp(0.25f, 1f, step));
     }
 }

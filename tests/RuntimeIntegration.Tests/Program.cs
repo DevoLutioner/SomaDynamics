@@ -3,7 +3,7 @@ using System.Reflection;
 using ThighPhysicsController;
 using UnityEngine;
 
-internal static class Program
+internal static partial class Program
 {
     private static int _failures;
     private static readonly MethodInfo LateUpdate = typeof(ThighFleshJiggle).GetMethod("LateUpdate", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -24,6 +24,7 @@ internal static class Program
         Run("declared exclusions preserve normal thigh physics", ExcludedSubtree);
         Run("Spring drift watchdog has no managed allocation loop", DriftAllocations);
         ControllerDefaultsTests.Run(Run);
+        RegisterMotionTests();
         Console.WriteLine(_failures == 0 ? "PASS RuntimeIntegration.Tests" : "FAIL RuntimeIntegration.Tests (" + _failures + " cases)");
         return _failures == 0 ? 0 : 1;
     }

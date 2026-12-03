@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="Stubs.cs" />
     <Compile Include="Program.cs" />
+    <Compile Include="..\..\src\ThighPhysicsController\FleshSimulationFrame.cs" Link="Source\FleshSimulationFrame.cs" />
     <Compile Include="..\..\src\ThighPhysicsController\ChainParams.cs" Link="Source\ChainParams.cs" />
     <Compile Include="..\..\src\ThighPhysicsController\FleshPart.cs" Link="Source\FleshPart.cs" />
     <Compile Include="..\..\src\ThighPhysicsController\FleshParameterRanges.cs" Link="Source\FleshParameterRanges.cs" />

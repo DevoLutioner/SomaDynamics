@@ -141,10 +141,7 @@ public sealed class ThighController : CharaCustomFunctionController
         }
         BreastProfile.SetTargetsAll(strength, softness, motion, setStrength, setSoftness,
             setMotion);
-        NativeBodyTuning.SetTargets(ButtParams, FleshPartId.Butt,
-            setStrength ? strength : ButtParams.Strength,
-            setSoftness ? softness : ButtParams.Softness,
-            setMotion ? motion : ButtParams.MotionResponse);
+        NativeBodyTuning.SetSelectedTargets(ButtParams, strength, softness, motion, setStrength, setSoftness, setMotion);
         RememberPart(FleshPartId.Breast);
         RememberPart(FleshPartId.Butt);
         Apply(resetPosition: false);
@@ -811,7 +808,7 @@ public sealed class ThighController : CharaCustomFunctionController
             {
                 writer.WriteStartDocument();
                 writer.WriteStartElement("XMLParamThigh");
-                writer.WriteAttributeString("Version", "4");
+                writer.WriteAttributeString("Version", "5");
                 WriteParamBody(writer, "cf_j_thigh00_L", Params);
                 writer.WriteStartElement("ArmPart");
                 WriteParamBody(writer, "cf_j_arm00_L", ArmParams);
@@ -819,8 +816,18 @@ public sealed class ThighController : CharaCustomFunctionController
                 writer.WriteStartElement("BellyPart");
                 WriteParamBody(writer, "cf_j_spine03", BellyParams);
                 writer.WriteEndElement();
-                WriteNativeBody(writer, "BreastPart", GetNativeParams(FleshPartId.Breast));
-                WriteNativeBody(writer, "ButtPart", ButtParams);
+                // The current slot also lets older Soma versions read a v5 preset.
+                WriteNativeBody(writer, "BreastPart", GetNativeParams(FleshPartId.Breast), 3);
+                WriteNativeBody(writer, "ButtPart", ButtParams, 2);
+                writer.WriteStartElement("BreastStates");
+                WriteNativeBody(writer, "Naked", BreastProfile.Naked, 3);
+                for (int i = 0; i < BreastProfile.Bra.Length; i++)
+                {
+                    string index = XmlConvert.ToString(i);
+                    WriteNativeBody(writer, "Bra" + index, BreastProfile.Bra[i], 3);
+                    WriteNativeBody(writer, "Tops" + index, BreastProfile.Tops[i], 3);
+                }
+                writer.WriteEndElement();
                 writer.WriteEndElement();
                 writer.WriteEndDocument();
             }
@@ -834,12 +841,13 @@ public sealed class ThighController : CharaCustomFunctionController
 
     private static void WriteParamBody(XmlWriter writer, string partBoneName, ThighParams p)
     {
-        writer.WriteElementString("Gravity", p.Gravity.ToString("0.0000"));
-        writer.WriteElementString("Weight", p.Weight.ToString("0.0000"));
+        writer.WriteElementString("Enabled", XmlConvert.ToString(p.Enabled));
+        writer.WriteElementString("Gravity", XmlConvert.ToString(p.Gravity));
+        writer.WriteElementString("Weight", XmlConvert.ToString(p.Weight));
         writer.WriteElementString("GamePhysics", p.GamePhysics ? "true" : "false");
-        writer.WriteElementString("MotionGain", p.MotionGain.ToString("0.0000"));
-        writer.WriteElementString("JitterFreq", p.JitterFreq.ToString("0.0000"));
-        writer.WriteElementString("MotionSmooth", p.MotionSmooth.ToString("0.0000"));
+        writer.WriteElementString("MotionGain", XmlConvert.ToString(p.MotionGain));
+        writer.WriteElementString("JitterFreq", XmlConvert.ToString(p.JitterFreq));
+        writer.WriteElementString("MotionSmooth", XmlConvert.ToString(p.MotionSmooth));
         writer.WriteStartElement("ChainParameters");
         WriteChain(writer, p.Chain);
         writer.WriteEndElement();
@@ -850,14 +858,27 @@ public sealed class ThighController : CharaCustomFunctionController
         WriteBoneAmps(writer, "ChainBoneAmps", p.ChainBones);
     }
 
-    private static void WriteNativeBody(XmlWriter writer, string elementName, NativeBodyParams p)
+    private static void WriteNativeBody(XmlWriter writer, string elementName, NativeBodyParams p, int boneCount)
     {
         writer.WriteStartElement(elementName);
         writer.WriteElementString("Enabled", p.Enabled ? "true" : "false");
-        writer.WriteElementString("Strength", p.Strength.ToString("0.0000"));
-        writer.WriteElementString("Softness", p.Softness.ToString("0.0000"));
-        writer.WriteElementString("MotionResponse", p.MotionResponse.ToString("0.0000"));
-        writer.WriteElementString("Gravity", p.Gravity.ToString("0.000000"));
+        writer.WriteElementString("Strength", XmlConvert.ToString(p.Strength));
+        writer.WriteElementString("Softness", XmlConvert.ToString(p.Softness));
+        writer.WriteElementString("MotionResponse", XmlConvert.ToString(p.MotionResponse));
+        writer.WriteElementString("Gravity", XmlConvert.ToString(p.Gravity));
+        writer.WriteElementString("AdvancedOverride", XmlConvert.ToString(p.AdvancedOverride));
+        for (int i = 0; i < boneCount; i++)
+        {
+            NativeBoneParams bone = p.GetBone(i);
+            writer.WriteStartElement("Bone");
+            writer.WriteAttributeString("Index", XmlConvert.ToString(i));
+            writer.WriteAttributeString("Rotation", XmlConvert.ToString(bone.IsRotationCalc));
+            writer.WriteAttributeString("Damping", XmlConvert.ToString(bone.Damping));
+            writer.WriteAttributeString("Elasticity", XmlConvert.ToString(bone.Elasticity));
+            writer.WriteAttributeString("Stiffness", XmlConvert.ToString(bone.Stiffness));
+            writer.WriteAttributeString("Inert", XmlConvert.ToString(bone.Inert));
+            writer.WriteEndElement();
+        }
         writer.WriteEndElement();
     }
 
@@ -870,14 +891,11 @@ public sealed class ThighController : CharaCustomFunctionController
             writer.WriteStartElement("Bone");
             writer.WriteAttributeString("Type", BoneTypeName(i));
             writer.WriteAttributeString("Enabled", amount.Enabled ? "true" : "false");
-            writer.WriteAttributeString("Amp", amount.Amp.ToString("0.0000"));
-            writer.WriteAttributeString("AxisX", amount.AxisX.ToString("0.0000"));
-            writer.WriteAttributeString("AxisY", amount.AxisY.ToString("0.0000"));
-            writer.WriteAttributeString("AxisZ", amount.AxisZ.ToString("0.0000"));
-            if (elementName == "BoneAmps")
-            {
-                writer.WriteAttributeString("Rot", amount.RotAmp.ToString("0.0000"));
-            }
+            writer.WriteAttributeString("Amp", XmlConvert.ToString(amount.Amp));
+            writer.WriteAttributeString("AxisX", XmlConvert.ToString(amount.AxisX));
+            writer.WriteAttributeString("AxisY", XmlConvert.ToString(amount.AxisY));
+            writer.WriteAttributeString("AxisZ", XmlConvert.ToString(amount.AxisZ));
+            writer.WriteAttributeString("Rot", XmlConvert.ToString(amount.RotAmp));
             writer.WriteAttributeString("RotCalc", amount.RotCalc ? "true" : "false");
             writer.WriteEndElement();
         }
@@ -912,12 +930,22 @@ public sealed class ThighController : CharaCustomFunctionController
             {
                 ReadParamBody(bellyNode, BellyParams);
             }
-            XmlNode breastNode = root.SelectSingleNode("BreastPart");
-            if (breastNode != null)
-                ReadNativeBody(breastNode, GetNativeParams(FleshPartId.Breast), presetVersion);
-            XmlNode buttNode = root.SelectSingleNode("ButtPart");
-            if (buttNode != null)
-                ReadNativeBody(buttNode, ButtParams, presetVersion);
+            XmlNode states = root.SelectSingleNode("BreastStates");
+            if (states == null)
+            {
+                ReadNativeBody(root.SelectSingleNode("BreastPart"), GetNativeParams(FleshPartId.Breast), 3, presetVersion);
+            }
+            else
+            {
+                ReadNativeBody(states.SelectSingleNode("Naked"), BreastProfile.Naked, 3, presetVersion);
+                for (int i = 0; i < BreastProfile.Bra.Length; i++)
+                {
+                    string index = XmlConvert.ToString(i);
+                    ReadNativeBody(states.SelectSingleNode("Bra" + index), BreastProfile.Bra[i], 3, presetVersion);
+                    ReadNativeBody(states.SelectSingleNode("Tops" + index), BreastProfile.Tops[i], 3, presetVersion);
+                }
+            }
+            ReadNativeBody(root.SelectSingleNode("ButtPart"), ButtParams, 2, presetVersion);
             UnityEngine.Debug.Log("Thigh preset loaded: " + path);
         }
         catch (Exception ex)
@@ -928,6 +956,9 @@ public sealed class ThighController : CharaCustomFunctionController
 
     private static void ReadParamBody(XmlNode node, ThighParams p)
     {
+        bool enabled;
+        if (bool.TryParse(GetChildText(node, "Enabled"), out enabled))
+            p.Enabled = enabled;
         string gravity = GetChildText(node, "Gravity");
         if (gravity.Length > 0)
         {
@@ -994,29 +1025,40 @@ public sealed class ThighController : CharaCustomFunctionController
         ReadBoneAmps(node, "ChainBoneAmps", p.ChainBones);
     }
 
-    private static void ReadNativeBody(XmlNode node, NativeBodyParams p, int presetVersion)
+    private static void ReadNativeBody(XmlNode node, NativeBodyParams p, int boneCount, int presetVersion)
     {
-        string enabled = GetChildText(node, "Enabled");
-        if (enabled.Length > 0)
-            p.Enabled = string.Equals(enabled, "true", StringComparison.OrdinalIgnoreCase);
-        float strength = ReadFiniteChild(node, "Strength", 0f,
-            presetVersion < 2 ? 1f : FleshParameterRanges.TargetMax, p.Strength);
-        p.Softness = ReadFiniteChild(node, "Softness", 0f,
-            FleshParameterRanges.TargetMax, p.Softness);
-        float motion = ReadFiniteChild(node, "MotionResponse", 0f,
-            presetVersion < 2 ? 2f : FleshParameterRanges.TargetMax, p.MotionResponse);
-        if (presetVersion < 2)
-        {
-            strength *= 0.5f;
-            motion = 1f - motion * 0.5f;
-        }
-        p.Strength = FleshValue.Clamp(strength, 0f, FleshParameterRanges.TargetMax,
-            p.Strength);
-        p.MotionResponse = FleshValue.Clamp(motion, 0f,
-            FleshParameterRanges.TargetMax, p.MotionResponse);
-        p.Gravity = ReadFiniteChild(node, "Gravity",
-            -FleshParameterRanges.NativeGravityMax,
+        if (node == null)
+            return;
+        bool flag;
+        if (bool.TryParse(GetChildText(node, "Enabled"), out flag))
+            p.Enabled = flag;
+        bool legacy = presetVersion < 2;
+        float value;
+        if (TryPresetNumber(GetChildText(node, "Strength"), out value))
+            p.Strength = legacy ? FleshValue.Clamp(value, 0f, 1f, p.Strength) * 0.5f
+                : FleshValue.Clamp(value, 0f, FleshParameterRanges.TargetMax, p.Strength);
+        p.Softness = ReadFiniteChild(node, "Softness", 0f, FleshParameterRanges.TargetMax, p.Softness);
+        if (TryPresetNumber(GetChildText(node, "MotionResponse"), out value))
+            p.MotionResponse = legacy ? 1f - FleshValue.Clamp(value, 0f, 2f, p.MotionResponse) * 0.5f
+                : FleshValue.Clamp(value, 0f, FleshParameterRanges.TargetMax, p.MotionResponse);
+        p.Gravity = ReadFiniteChild(node, "Gravity", -FleshParameterRanges.NativeGravityMax,
             FleshParameterRanges.NativeGravityMax, p.Gravity);
+        // Older presets describe the simple controls and have no raw coefficients.
+        p.AdvancedOverride = bool.TryParse(GetChildText(node, "AdvancedOverride"), out flag) && flag;
+        foreach (XmlNode child in node.ChildNodes)
+        {
+            int index;
+            if (child.Name != "Bone" || !int.TryParse(GetAttribute(child, "Index"), out index)
+                || index < 0 || index >= boneCount)
+                continue;
+            NativeBoneParams bone = p.GetBone(index);
+            if (bool.TryParse(GetAttribute(child, "Rotation"), out flag))
+                bone.IsRotationCalc = flag;
+            bone.Damping = ReadClampedAttr(child, "Damping", 0f, 1f, bone.Damping);
+            bone.Elasticity = ReadClampedAttr(child, "Elasticity", 0f, 1f, bone.Elasticity);
+            bone.Stiffness = ReadClampedAttr(child, "Stiffness", 0f, 1f, bone.Stiffness);
+            bone.Inert = ReadClampedAttr(child, "Inert", 0f, 1f, bone.Inert);
+        }
     }
 
     private static void ReadBoneAmps(XmlNode node, string elementName, ThighBoneAmounts bones)
@@ -1055,11 +1097,8 @@ public sealed class ThighController : CharaCustomFunctionController
                 FleshParameterRanges.AxisScaleMax, amount.AxisY);
             amount.AxisZ = ReadClampedAttr(child, "AxisZ", 0f,
                 FleshParameterRanges.AxisScaleMax, amount.AxisZ);
-            if (elementName == "BoneAmps")
-            {
-                amount.RotAmp = ReadClampedAttr(child, "Rot", 0f,
-                    FleshParameterRanges.RotationAmplitudeMax, amount.RotAmp);
-            }
+            amount.RotAmp = ReadClampedAttr(child, "Rot", 0f,
+                FleshParameterRanges.RotationAmplitudeMax, amount.RotAmp);
             string rotCalc = GetAttribute(child, "RotCalc");
             if (rotCalc.Length > 0)
             {
@@ -1072,22 +1111,22 @@ public sealed class ThighController : CharaCustomFunctionController
     {
         writer.WriteStartElement("ParameterSet");
         writer.WriteAttributeString("PartName", partName);
-        writer.WriteElementString("Damping", bone.Damping.ToString("0.0000"));
-        writer.WriteElementString("Elasticity", bone.Elasticity.ToString("0.0000"));
-        writer.WriteElementString("Stiffness", bone.Stiffness.ToString("0.0000"));
-        writer.WriteElementString("Inert", bone.Inert.ToString("0.0000"));
+        writer.WriteElementString("Damping", XmlConvert.ToString(bone.Damping));
+        writer.WriteElementString("Elasticity", XmlConvert.ToString(bone.Elasticity));
+        writer.WriteElementString("Stiffness", XmlConvert.ToString(bone.Stiffness));
+        writer.WriteElementString("Inert", XmlConvert.ToString(bone.Inert));
         writer.WriteEndElement();
     }
 
     private static void WriteChain(XmlWriter writer, ChainParams chain)
     {
-        writer.WriteElementString("Weight", chain.Weight.ToString("0.0000"));
-        writer.WriteElementString("Gravity", chain.Gravity.ToString("0.0000"));
-        writer.WriteElementString("Damping", chain.Damping.ToString("0.0000"));
-        writer.WriteElementString("Elasticity", chain.Elasticity.ToString("0.0000"));
-        writer.WriteElementString("Stiffness", chain.Stiffness.ToString("0.0000"));
-        writer.WriteElementString("Inert", chain.Inert.ToString("0.0000"));
-        writer.WriteElementString("JitterFreq", chain.JitterFreq.ToString("0.0000"));
+        writer.WriteElementString("Weight", XmlConvert.ToString(chain.Weight));
+        writer.WriteElementString("Gravity", XmlConvert.ToString(chain.Gravity));
+        writer.WriteElementString("Damping", XmlConvert.ToString(chain.Damping));
+        writer.WriteElementString("Elasticity", XmlConvert.ToString(chain.Elasticity));
+        writer.WriteElementString("Stiffness", XmlConvert.ToString(chain.Stiffness));
+        writer.WriteElementString("Inert", XmlConvert.ToString(chain.Inert));
+        writer.WriteElementString("JitterFreq", XmlConvert.ToString(chain.JitterFreq));
     }
 
     private static string BoneTypeName(int index)
@@ -1115,17 +1154,7 @@ public sealed class ThighController : CharaCustomFunctionController
 
     private static float ReadClampedAttr(XmlNode node, string name, float min, float max, float fallback)
     {
-        string value = GetAttribute(node, name);
-        if (value.Length == 0)
-        {
-            return fallback;
-        }
-        float parsed;
-        if (float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed))
-        {
-            return FleshValue.Clamp(parsed, min, max, fallback);
-        }
-        return fallback;
+        return ReadFiniteText(GetAttribute(node, name), min, max, fallback);
     }
 
     private static string GetChildText(XmlNode parent, string name)
@@ -1142,18 +1171,17 @@ public sealed class ThighController : CharaCustomFunctionController
 
     private static float GetFloat(XmlNode node, string name, float fallback)
     {
-        string text = GetChildText(node, name);
-        if (text.Length == 0)
-        {
-            return fallback;
-        }
-        float parsed;
-        if (float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed) &&
-            FleshValue.IsFinite(parsed))
-        {
-            return parsed;
-        }
-        return fallback;
+        float value;
+        return TryPresetNumber(GetChildText(node, name), out value) ? value : fallback;
+    }
+
+    private static bool TryPresetNumber(string text, out float value)
+    {
+        // v1-v4 exporters used the system decimal separator.
+        if (text.IndexOf(',') >= 0 && text.IndexOf('.') < 0)
+            text = text.Replace(',', '.');
+        return float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+            && FleshValue.IsFinite(value);
     }
 
     private static float ReadFiniteChild(XmlNode node, string name,
@@ -1165,7 +1193,7 @@ public sealed class ThighController : CharaCustomFunctionController
     private static float ReadFiniteText(string text, float min, float max, float fallback)
     {
         float parsed;
-        return float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out parsed)
+        return TryPresetNumber(text, out parsed)
             ? FleshValue.Clamp(parsed, min, max, fallback)
             : fallback;
     }

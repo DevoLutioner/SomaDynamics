@@ -179,6 +179,7 @@ namespace UnityEngine
         private static Quaternion From(NQuaternion v) { return new Quaternion(v.X, v.Y, v.Z, v.W); }
         public static Quaternion operator *(Quaternion a, Quaternion b) { return From(a.Native * b.Native); }
         public static Vector3 operator *(Quaternion a, Vector3 b) { return Vector3.From(NVector3.Transform(b.Native, a.Native)); }
+        public static Quaternion Slerp(Quaternion a, Quaternion b, float t) { return From(NQuaternion.Slerp(a.Native, b.Native, t)); }
         public static Quaternion Inverse(Quaternion a) { return From(NQuaternion.Inverse(a.Native)); }
         public static Quaternion AngleAxis(float angle, Vector3 axis) { return axis.sqrMagnitude == 0f ? identity : From(NQuaternion.CreateFromAxisAngle(axis.normalized.Native, angle * Mathf.Deg2Rad)); }
         public static Quaternion Euler(Vector3 value) { return From(NQuaternion.CreateFromYawPitchRoll(value.y * Mathf.Deg2Rad, value.x * Mathf.Deg2Rad, value.z * Mathf.Deg2Rad)); }
@@ -237,6 +238,7 @@ namespace KKAPI.Chara
         protected virtual void OnCardBeingSaved(KKAPI.GameMode mode) { }
         protected virtual void OnDestroy() { }
         protected virtual void OnEnable() { }
+        public void SaveForTest() { OnCardBeingSaved(KKAPI.GameMode.Studio); }
         public void ReloadForTest(bool maintainState) { OnReload(KKAPI.GameMode.Studio, maintainState); }
     }
 }
@@ -256,6 +258,20 @@ public sealed class ChaFileParameter { public string fullname = "Test"; public b
 public sealed class ChaFileStatus { public int coordinateType; public byte[] clothesState = new byte[3]; }
 public sealed class BustSoft { }
 public sealed class BustGravity { }
+
+public sealed class DynamicBone_Ver02
+{
+    public UnityEngine.Transform Root;
+    public float UpdateRate = 60f;
+    public int HeavyLoopMaxCount = 13;
+    public sealed class Particle
+    {
+        public UnityEngine.Vector3 Position;
+        public UnityEngine.Vector3 PrevPosition;
+        public int ParentIndex;
+        public float Inert;
+    }
+}
 
 public sealed class DynamicBone : UnityEngine.Behaviour
 {

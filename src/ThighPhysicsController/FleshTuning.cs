@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace ThighPhysicsController;
@@ -71,6 +72,25 @@ internal static class FleshTuning
         return 1f + Mathf.InverseLerp(springSoftInert, 1.5f, inert);
     }
 
+    public static bool MatchesSoftnessCurve(ThighParams current, FleshPartId part, ThighParams preview)
+    {
+        preview.GamePhysics = current.GamePhysics;
+        SetSoftness(preview, part, GetSoftness(current, part));
+        const float tolerance = 0.0001f;
+        if (current.GamePhysics)
+            return Math.Abs(current.Chain.Damping - preview.Chain.Damping) < tolerance &&
+                Math.Abs(current.Chain.Elasticity - preview.Chain.Elasticity) < tolerance &&
+                Math.Abs(current.Chain.Stiffness - preview.Chain.Stiffness) < tolerance &&
+                Math.Abs(current.Chain.Inert - preview.Chain.Inert) < tolerance &&
+                Math.Abs(current.Chain.JitterFreq - preview.Chain.JitterFreq) < tolerance;
+        return Math.Abs(current.Thigh00.Damping - preview.Thigh00.Damping) < tolerance &&
+            Math.Abs(current.Thigh00.Elasticity - preview.Thigh00.Elasticity) < tolerance &&
+            Math.Abs(current.Thigh00.Stiffness - preview.Thigh00.Stiffness) < tolerance &&
+            Math.Abs(current.Thigh00.Inert - preview.Thigh00.Inert) < tolerance &&
+            Math.Abs(current.JitterFreq - preview.JitterFreq) < tolerance &&
+            Math.Abs(current.MotionSmooth - preview.MotionSmooth) < tolerance;
+    }
+
     public static void SetSoftness(ThighParams p, FleshPartId part, float value)
     {
         float softness = FleshValue.Clamp(value, 0f, FleshParameterRanges.TargetMax,
@@ -125,9 +145,7 @@ internal static class FleshTuning
             spring.Stiffness = Mathf.Lerp(0.04f, 0.015f, extra);
             spring.Inert = Mathf.Lerp(SoftSpringInert(part), 1.5f, extra);
         }
-        // In the legacy spring integrator this value multiplies retained
-        // displacement; values above 1 inject energy rather than merely raising
-        // a physical frequency. Keep the simple control inside the neutral range.
+        // Preserve the softness curves stored by older cards and presets.
         p.JitterFreq = softness <= 1f
             ? Piecewise(softness, 1.00f, 1.00f, 0.60f)
             : Mathf.Lerp(0.60f, 0.35f, softness - 1f);
@@ -139,93 +157,28 @@ internal static class FleshTuning
     public static ThighParams CreateFeelPreset(FleshPartId part, FleshFeelPreset preset)
     {
         ThighParams p = ThighParams.CreatePartDefaults(part);
-        float strength;
-        float softness;
-        float motion;
-        switch (preset)
-        {
-            case FleshFeelPreset.Stable:
-                p.GamePhysics = false;
-                strength = part == FleshPartId.Thigh ? 0.78f :
-                    part == FleshPartId.Arm ? 0.68f : 0.65f;
-                softness = 0.45f;
-                motion = 0.30f;
-                break;
-            case FleshFeelPreset.Dance:
-                ApplyUserHighSnapshot(p, part);
-                return p;
-            default:
-                strength = part == FleshPartId.Thigh ? 0.92f :
-                    part == FleshPartId.Arm ? 0.80f : 0.78f;
-                softness = 0.80f;
-                motion = 0.45f;
-                break;
-        }
-        ApplyLevelTargets(p, part, strength, softness, motion);
-        ApplyLevelAmplitudes(p, part, preset);
+        p.GamePhysics = preset != FleshFeelPreset.Stable;
+        ApplyFeelPreset(p, part, preset);
         return p;
     }
 
-    /// <summary>
-    /// Exact built-in High snapshot from the user's MyPreset1.xml. Both solver
-    /// parameter sets are populated so selecting High remains mode-independent.
-    /// </summary>
-    private static void ApplyUserHighSnapshot(ThighParams p, FleshPartId part)
+    public static void ApplyFeelPreset(ThighParams p, FleshPartId part, FleshFeelPreset preset)
     {
-        p.GamePhysics = true;
-        p.Gravity = 0.05f;
-        p.Weight = part == FleshPartId.Thigh ? 1.08f :
-            part == FleshPartId.Arm ? 0.95f : 0.90f;
-        p.MotionGain = part == FleshPartId.Belly ? 3.00f : 3.25f;
-        p.JitterFreq = 0.575f;
-        p.MotionSmooth = 0.143f;
+        if (part == FleshPartId.Thigh)
+            ApplyLevelTargets(p, part, Level(preset, 0.82f, 1.06f, 1.30f),
+                Level(preset, 0.57f, 0.78f, 0.94f), Level(preset, 0.45f, 0.80f, 1.20f));
+        else if (part == FleshPartId.Arm)
+            ApplyLevelTargets(p, part, Level(preset, 0.60f, 0.78f, 0.98f),
+                Level(preset, 0.48f, 0.65f, 0.82f), Level(preset, 0.35f, 0.58f, 0.85f));
+        else
+            ApplyLevelTargets(p, part, Level(preset, 0.62f, 0.76f, 0.91f),
+                Level(preset, 0.46f, 0.62f, 0.77f), Level(preset, 0.50f, 0.78f, 1.12f));
+        ApplyLevelAmplitudes(p, part, preset);
+    }
 
-        p.Thigh00.Damping = 0.094f;
-        p.Thigh00.Elasticity = 0.0475f;
-        p.Thigh00.Stiffness = 0.0375f;
-        p.Thigh00.Inert = part == FleshPartId.Belly ? 0.645f : 0.735f;
-
-        p.Chain.Weight = 1.00f;
-        p.Chain.Gravity = 0.05f;
-        p.Chain.Damping = part == FleshPartId.Thigh ? 0.04f :
-            part == FleshPartId.Arm ? 0.05f : 0.12f;
-        p.Chain.Elasticity = part == FleshPartId.Thigh ? 0.08f :
-            part == FleshPartId.Arm ? 0.25f : 0.12f;
-        p.Chain.Stiffness = part == FleshPartId.Thigh ? 0.85f :
-            part == FleshPartId.Arm ? 0.90f : 0.88f;
-        p.Chain.Inert = part == FleshPartId.Belly ? 0.65f : 0.80f;
-        p.Chain.JitterFreq = part == FleshPartId.Thigh ? 2.00f :
-            part == FleshPartId.Arm ? 0.15f : 0.50f;
-
-        float[] spring = part == FleshPartId.Thigh
-            ? new[] { 1.3000f, 0.5000f, 0.2340f, 0.0390f }
-            : part == FleshPartId.Arm
-                ? new[] { 1.8386f, 0.2340f, 0.1404f, 0.0234f }
-                : new[] { 1.5414f, 0.0975f, 0.0585f, 0.0097f };
-        float[] chain = part == FleshPartId.Thigh
-            ? new[] { 1.9500f, 0.5000f, 0.3500f, 0.4500f }
-            : part == FleshPartId.Arm
-                ? new[] { 1.0400f, 0.7800f, 0.7800f, 0.0936f }
-                : new[] { 1.3000f, 0.2600f, 0.1625f, 0.0390f };
-        for (int i = 0; i < 4; i++)
-        {
-            PerBoneAmount springBone = p.Bones.Get(i);
-            springBone.Enabled = true;
-            springBone.Amp = spring[i];
-            springBone.AxisX = 1f;
-            springBone.AxisY = part == FleshPartId.Thigh ? 0f : 1f;
-            springBone.AxisZ = 1f;
-            springBone.RotAmp = 0.25f;
-            springBone.RotCalc = true;
-
-            PerBoneAmount chainBone = p.ChainBones.Get(i);
-            chainBone.Enabled = true;
-            chainBone.Amp = chain[i];
-            chainBone.AxisX = 1f;
-            chainBone.AxisY = 1f;
-            chainBone.AxisZ = 1f;
-            chainBone.RotCalc = true;
-        }
+    internal static float Level(FleshFeelPreset preset, float low, float medium, float high)
+    {
+        return preset == FleshFeelPreset.Stable ? low : preset == FleshFeelPreset.Natural ? medium : high;
     }
 
     /// <summary>Writes the same user-level target into both solver parameter sets.</summary>
@@ -255,50 +208,33 @@ internal static class FleshTuning
     {
         if (p == null)
             return;
-        float scale = preset == FleshFeelPreset.Stable ? 0.75f :
-            preset == FleshFeelPreset.Natural ? 1f : 1.30f;
-        float[] spring = part == FleshPartId.Thigh
-            ? new[] { 1.00f, 0.30f, 0.18f, 0.03f }
-            : part == FleshPartId.Arm
-                ? new[] { 1.4143f, 0.18f, 0.108f, 0.018f }
-                : new[] { 1.1857f, 0.075f, 0.045f, 0.0075f };
-        float[] chain = part == FleshPartId.Thigh
-            ? new[] { 1.50f, 1.20f, 0.30f, 0.80f }
-            : part == FleshPartId.Arm
-                ? new[] { 0.80f, 0.60f, 0.60f, 0.072f }
-                : new[] { 1.00f, 0.20f, 0.125f, 0.03f };
-        ScaleAmplitudes(p.Bones, spring, scale);
-        ScaleAmplitudes(p.ChainBones, chain, scale);
-        if (part == FleshPartId.Thigh && preset == FleshFeelPreset.Dance)
+        float scale = Level(preset, 0.68f, 1f, 1.28f);
+        if (part == FleshPartId.Thigh)
         {
-            // Tested high-level structural guard: High pins Thigh02 to 0.50.
-            p.Bones.Thigh02.Amp = 0.50f;
-            p.ChainBones.Thigh02.Amp = 0.50f;
+            SetAmps(p.Bones, 1.15f * scale, Level(preset, 0.28f, 0.40f, 0.50f), 0.43f * scale,
+                Level(preset, 0.010f, 0.016f, 0.022f));
+            SetAmps(p.ChainBones, 1.35f * scale, Level(preset, 0.32f, 0.44f, 0.50f), 0.60f * scale,
+                Level(preset, 0.030f, 0.045f, 0.065f));
+            p.Bones.Get(3).RotAmp = p.ChainBones.Get(3).RotAmp = Level(preset, 0.025f, 0.04f, 0.055f);
         }
-        else if (part == FleshPartId.Thigh && preset == FleshFeelPreset.Natural)
+        else if (part == FleshPartId.Arm)
         {
-            // Medium keeps MyPreset-derived values, but Thigh02 must never
-            // exceed 0.50 to prevent thigh collapse (user-requested cap).
-            if (p.Bones.Thigh02.Amp > 0.50f)
-            {
-                p.Bones.Thigh02.Amp = 0.50f;
-            }
-            if (p.ChainBones.Thigh02.Amp > 0.50f)
-            {
-                p.ChainBones.Thigh02.Amp = 0.50f;
-            }
+            SetAmps(p.Bones, 0.94f * scale, 0.34f * scale, 0.17f * scale, 0.02f);
+            SetAmps(p.ChainBones, 0.85f * scale, 0.57f * scale, 0.38f * scale, 0.045f);
+        }
+        else
+        {
+            SetAmps(p.Bones, 0.85f * scale, 0.08f, 0.04f, 0.015f);
+            SetAmps(p.ChainBones, 0.89f * scale, 0.12f, 0.07f, 0.025f);
         }
     }
 
-    private static void ScaleAmplitudes(ThighBoneAmounts target,
-        float[] baseline, float scale)
+    private static void SetAmps(ThighBoneAmounts values, float first, float second, float third, float last)
     {
-        for (int i = 0; i < 4; i++)
-        {
-            float value = baseline[i] * scale;
-            target.Get(i).Amp = FleshValue.Clamp(value, 0f,
-                FleshParameterRanges.BoneAmplitudeMax, baseline[i]);
-        }
+        values.Get(0).Amp = first;
+        values.Get(1).Amp = second;
+        values.Get(2).Amp = third;
+        values.Get(3).Amp = last;
     }
 
     private static float Piecewise(float value, float tight, float middle, float soft)
