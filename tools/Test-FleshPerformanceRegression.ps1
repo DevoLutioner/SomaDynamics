@@ -36,7 +36,7 @@ Assert-Contains $metricsSource 'LogRuntime\("FPC_METRIC' 'Motion metrics are not
 Assert-Contains $solverSource 'ComputeVelocityRetention' 'Chain velocity retention is not precomputed.'
 Assert-Contains $solverSource 'ComputeSegmentAxialStrength' 'Chain axial return strength is not precomputed.'
 Assert-Contains $solverSource 'ComputeSegmentLateralStrength' 'Chain lateral return strength is not precomputed.'
-Assert-Contains $jiggleSource 'float solverDt' 'Chain solver timestep cache is missing.'
-Assert-Contains $jiggleSource 'segmentAxialStrength' 'Chain segment scalars are not passed into the particle loop.'
+Assert-Contains $jiggleSource '(?s)float axial = FleshChainSolver\.ComputeSegmentAxialStrength.*?for \(int tick.*?ApplySegmentReturn\(p, parent, rest, axial, lateral' 'Chain constraint strengths must be computed once before stepping particles.'
+Assert-Contains $jiggleSource 'new FleshSimulationFrame\(dt, ref _stepRemainder\)' 'Solvers must share the bounded simulation clock.'
 
 Write-Host 'PASS Test-FleshPerformanceRegression'

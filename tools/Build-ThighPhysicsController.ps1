@@ -6,7 +6,7 @@
     [string]$Configuration = 'Release',
 
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
-    [string]$Version = '1.0.3.10',
+    [string]$Version = '1.0.4.0',
 
     [string]$GameRoot = '',
 
@@ -179,7 +179,7 @@ function Test-DllMarker {
 
 $dllBytes = [IO.File]::ReadAllBytes((Join-Path $pluginDir 'ThighPhysicsController.dll'))
 foreach ($marker in @($Version, 'Soma Dynamics', 'Global controls',
-        'Native DynamicBone', 'Advanced', 'Low', 'Medium', 'High', 'MotionGain', 'EnsureXml',
+        'NativeDynamicBoneBridge', 'BeginOverride', 'Low', 'Medium', 'High', 'MotionGain', 'EnsureXml',
         'RotCalc', 'Remember per-character settings', 'Auto fix spring drift', 'Breast', 'Butt',
         'FPC_NATIVE_GUARD', 'FPC_PRESET_APPLY', 'SOMA_POSE_REBASE', 'SOMA_SCENE_REBASE',
         'Timeline playback uses Spring fallback', 'SOMA_TIMELINE_SAFE',

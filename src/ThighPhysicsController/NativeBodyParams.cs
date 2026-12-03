@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace ThighPhysicsController;
 
@@ -28,18 +29,8 @@ public sealed class NativeBodyParams
             MotionResponse = 0.5f,
             Gravity = 0f,
         };
-        if (part == FleshPartId.Breast)
-        {
-            value.Bone0.Set(false, 0.08f, 0.15f, 0.25f, 0.60f);
-            value.Bone1.Set(true, 0.05f, 0.08f, 0.07f, 0.50f);
-            value.Bone2.Set(true, 0.05f, 0.08f, 0.07f, 0.50f);
-        }
-        else
-        {
-            value.Bone0.Set(false, 0.03f, 0.12f, 0.09f, 0.25f);
-            value.Bone1.Set(true, 0.03f, 0.08f, 0.05f, 0.25f);
-            value.Bone2.Set(true, 0.03f, 0.08f, 0.05f, 0.25f);
-        }
+        for (int i = 0; i < 3; i++)
+            NativeBodyTuning.Baseline(part, i).CopyTo(value.GetBone(i));
         return value;
     }
 
@@ -230,14 +221,24 @@ public sealed class NativeBustProfile
     public void SetTargetsAll(float strength, float softness, float motion,
         bool setStrength, bool setSoftness, bool setMotion)
     {
-        SetSelectedTargets(Naked, strength, softness, motion, setStrength, setSoftness,
+        NativeBodyTuning.SetSelectedTargets(Naked, strength, softness, motion, setStrength, setSoftness,
             setMotion);
         for (int i = 0; i < 7; i++)
         {
-            SetSelectedTargets(Bra[i], strength, softness, motion, setStrength,
+            NativeBodyTuning.SetSelectedTargets(Bra[i], strength, softness, motion, setStrength,
                 setSoftness, setMotion);
-            SetSelectedTargets(Tops[i], strength, softness, motion, setStrength,
+            NativeBodyTuning.SetSelectedTargets(Tops[i], strength, softness, motion, setStrength,
                 setSoftness, setMotion);
+        }
+    }
+
+    internal void ApplyDanceLevel(FleshFeelPreset preset)
+    {
+        NativeBodyTuning.ApplyFeelPreset(Naked, FleshPartId.Breast, preset, 0);
+        for (int i = 0; i < Bra.Length; i++)
+        {
+            NativeBodyTuning.ApplyFeelPreset(Bra[i], FleshPartId.Breast, preset, 1);
+            NativeBodyTuning.ApplyFeelPreset(Tops[i], FleshPartId.Breast, preset, 2);
         }
     }
 
@@ -249,15 +250,6 @@ public sealed class NativeBustProfile
             Bra[i].Gravity = gravity;
             Tops[i].Gravity = gravity;
         }
-    }
-
-    private static void SetSelectedTargets(NativeBodyParams value, float strength,
-        float softness, float motion, bool setStrength, bool setSoftness, bool setMotion)
-    {
-        NativeBodyTuning.SetTargets(value, FleshPartId.Breast,
-            setStrength ? strength : value.Strength,
-            setSoftness ? softness : value.Softness,
-            setMotion ? motion : value.MotionResponse);
     }
 
     public NativeBustProfile Clone()
@@ -304,8 +296,68 @@ public sealed class NativeBustProfile
     }
 }
 
+internal struct NativeBoneValues
+{
+    internal bool Rotation;
+    internal float Damping, Elasticity, Stiffness, Inert;
+
+    internal NativeBoneValues(bool rotation, float damping, float elasticity, float stiffness, float inert)
+    {
+        Rotation = rotation;
+        Damping = damping;
+        Elasticity = elasticity;
+        Stiffness = stiffness;
+        Inert = inert;
+    }
+
+    internal void CopyTo(NativeBoneParams bone)
+    {
+        bone.Set(Rotation, Damping, Elasticity, Stiffness, Inert);
+    }
+}
+
 internal static class NativeBodyTuning
 {
+    internal static NativeBoneValues Baseline(FleshPartId part, int index)
+    {
+        if (part == FleshPartId.Breast)
+            return index == 0 ? new NativeBoneValues(false, 0.08f, 0.15f, 0.25f, 0.60f)
+                : new NativeBoneValues(true, 0.05f, 0.08f, 0.07f, 0.50f);
+        return index == 0 ? new NativeBoneValues(false, 0.03f, 0.12f, 0.09f, 0.25f)
+            : new NativeBoneValues(true, 0.03f, 0.08f, 0.05f, 0.25f);
+    }
+
+    internal static NativeBoneValues EffectiveBone(NativeBodyParams value, FleshPartId part, int index)
+    {
+        if (value.AdvancedOverride)
+        {
+            NativeBoneParams bone = value.GetBone(index);
+            return new NativeBoneValues(bone.IsRotationCalc, bone.Damping, bone.Elasticity, bone.Stiffness, bone.Inert);
+        }
+        NativeBoneValues result = Baseline(part, index);
+        result.Damping = TuneSoftness(result.Damping, value.Softness, 1.70f, 0.70f);
+        result.Elasticity = TuneSoftness(result.Elasticity, value.Softness, 1.35f, 0.75f);
+        result.Stiffness = TuneSoftness(result.Stiffness, value.Softness, 1.60f, 0.70f);
+        ApplyStrengthTarget(ref result.Damping, ref result.Elasticity, ref result.Stiffness, value.Strength);
+        if (part == FleshPartId.Breast)
+        {
+            // A loose chest should carry the dance accents without ringing on every VMD key.
+            float loose = Mathf.Clamp01(Mathf.Max((value.Strength - 0.5f) * 2f,
+                (value.Softness - 0.75f) * 2f));
+            result.Damping = Mathf.Lerp(result.Damping, Mathf.Max(result.Damping, 0.32f), loose);
+            result.Elasticity = Mathf.Lerp(result.Elasticity, Mathf.Max(result.Elasticity, 0.085f), loose);
+        }
+        return result;
+    }
+
+    internal static void BeginOverride(NativeBodyParams value, FleshPartId part)
+    {
+        if (value.AdvancedOverride) return;
+        for (int i = 0; i < (part == FleshPartId.Breast ? 3 : 2); i++)
+            EffectiveBone(value, part, i).CopyTo(value.GetBone(i));
+        value.AdvancedOverride = true;
+    }
+
     internal static string NormalizeBoneName(string name)
     {
         return (name ?? string.Empty).Replace("_R", "_L");
@@ -325,15 +377,12 @@ internal static class NativeBodyTuning
         return UnityEngine.Mathf.Clamp01(baseline * scale);
     }
 
-    internal static float TargetInert(float baseline, float motionTarget)
+    // Gain on the root motion seen by the native particles. Keep the spring's
+    // damping and natural frequency independent of the animation response.
+    internal static float MotionDrive(float motion)
     {
-        motionTarget = FleshValue.Clamp(motionTarget, 0f,
-            FleshParameterRanges.TargetMax, 0.5f);
-        float normalized = motionTarget < 1f ? motionTarget : 1f;
-        float scale = normalized <= 0.5f
-            ? UnityEngine.Mathf.Lerp(1.6f, 1f, normalized * 2f)
-            : UnityEngine.Mathf.Lerp(1f, 0f, (normalized - 0.5f) * 2f);
-        return UnityEngine.Mathf.Clamp01(baseline * scale);
+        motion = FleshValue.Clamp(motion, 0f, FleshParameterRanges.TargetMax, 0.5f);
+        return motion <= 0.5f ? motion * 2f : 1f + (motion - 0.5f) * 0.85f;
     }
 
     internal static void ApplyStrengthTarget(ref float damping, ref float elasticity,
@@ -361,54 +410,42 @@ internal static class NativeBodyTuning
         }
     }
 
-    internal static void ApplyMotionTarget(ref float damping, ref float elasticity,
-        ref float stiffness, float motionTarget)
-    {
-        motionTarget = FleshValue.Clamp(motionTarget, 0f,
-            FleshParameterRanges.TargetMax, 0.5f);
-        if (motionTarget <= 1f)
-            return;
-        float extra = motionTarget - 1f;
-        damping = UnityEngine.Mathf.Lerp(damping, damping * 0.55f, extra);
-        elasticity = UnityEngine.Mathf.Lerp(elasticity, elasticity * 0.75f, extra);
-        stiffness = UnityEngine.Mathf.Lerp(stiffness, stiffness * 0.60f, extra);
-    }
-
     internal static void SetTargets(NativeBodyParams value, FleshPartId part,
         float strength, float softness, float motion)
     {
-        if (value == null)
-            return;
-        value.Strength = FleshValue.Clamp(strength, 0f,
-            FleshParameterRanges.TargetMax, value.Strength);
-        value.Softness = FleshValue.Clamp(softness, 0f,
-            FleshParameterRanges.TargetMax, value.Softness);
-        value.MotionResponse = FleshValue.Clamp(motion, 0f,
-            FleshParameterRanges.TargetMax, value.MotionResponse);
-        value.AdvancedOverride = false;
+        SetSelectedTargets(value, strength, softness, motion, true, true, true);
+    }
+
+    internal static void SetSelectedTargets(NativeBodyParams value, float strength, float softness,
+        float motion, bool setStrength, bool setSoftness, bool setMotion)
+    {
+        if (value == null) return;
+        if (setStrength) value.Strength = FleshValue.Clamp(strength, 0f, FleshParameterRanges.TargetMax, value.Strength);
+        if (setSoftness) value.Softness = FleshValue.Clamp(softness, 0f, FleshParameterRanges.TargetMax, value.Softness);
+        if (setMotion) value.MotionResponse = FleshValue.Clamp(motion, 0f, FleshParameterRanges.TargetMax, value.MotionResponse);
+        if (setStrength || setSoftness) value.AdvancedOverride = false;
     }
 
     internal static NativeBodyParams CreateFeelPreset(FleshPartId part, FleshFeelPreset preset)
     {
         NativeBodyParams value = NativeBodyParams.CreateDefault(part);
-        switch (preset)
-        {
-            case FleshFeelPreset.Stable:
-                value.Strength = part == FleshPartId.Breast ? 0.40f : 0.38f;
-                value.Softness = 0.50f;
-                value.MotionResponse = 0.40f;
-                break;
-            case FleshFeelPreset.Dance:
-                value.Strength = part == FleshPartId.Breast ? 0.95f : 1.20f;
-                value.Softness = part == FleshPartId.Breast ? 0.90f : 1.20f;
-                value.MotionResponse = part == FleshPartId.Breast ? 0.78f : 0.75f;
-                break;
-            default:
-                value.Strength = part == FleshPartId.Breast ? 0.50f : 0.58f;
-                value.Softness = 0.75f;
-                value.MotionResponse = 0.60f;
-                break;
-        }
+        ApplyFeelPreset(value, part, preset, 0);
         return value;
+    }
+
+    internal static void ApplyFeelPreset(NativeBodyParams value, FleshPartId part, FleshFeelPreset preset, int wear)
+    {
+        if (part == FleshPartId.Butt)
+        {
+            SetTargets(value, part, FleshTuning.Level(preset, 0.54f, 0.80f, 1.12f),
+                FleshTuning.Level(preset, 0.61f, 0.75f, 0.92f), FleshTuning.Level(preset, 0.55f, 0.98f, 1.68f));
+            return;
+        }
+        // Outfits follow two less extreme chest profiles. Retain the dance
+        // accents and allow a user to edit each slot independently afterwards.
+        float support = wear == 2 ? 1f : wear == 1 ? 0.5f : 0f;
+        SetTargets(value, part, FleshTuning.Level(preset, 0.52f, 0.70f, 0.88f) - 0.10f * support,
+            FleshTuning.Level(preset, 0.64f, 0.75f, 0.84f) - 0.065f * support,
+            FleshTuning.Level(preset, 0.54f, 0.86f, 1.22f) - 0.12f * support);
     }
 }

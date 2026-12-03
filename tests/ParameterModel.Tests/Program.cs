@@ -22,6 +22,8 @@ internal static class Program
             TestFiniteValueBoundary();
             TestSolverScalarMath();
             TestChainFrameScalars();
+            TestFixedSamples();
+            TestEffectiveEditorValues();
             TestIndependentObjects();
             TestCardBoundsAndDeadKeys();
             Console.WriteLine("PASS ParameterModel.Tests (" + _assertions + " assertions)");
@@ -131,24 +133,25 @@ internal static class Program
         Near(0.05f, damping, "native target midpoint preserves BPC damping");
         Near(0.08f, elasticity, "native target midpoint preserves BPC elasticity");
         Near(0.07f, stiffness, "native target midpoint preserves BPC stiffness");
-        Near(0.5f, NativeBodyTuning.TargetInert(0.5f, 0.5f),
-            "native motion midpoint preserves BPC inert");
-        Near(0f, NativeBodyTuning.TargetInert(0.5f, 1f),
-            "higher native motion target creates maximum lag");
-        Near(0.8f, NativeBodyTuning.TargetInert(0.5f, 0f),
-            "lower native motion target follows the body");
+        Near(1f, NativeBodyTuning.MotionDrive(0.5f), "midpoint preserves native drive");
+        Near(0f, NativeBodyTuning.MotionDrive(0f), "zero carries the root motion");
+        True(NativeBodyTuning.MotionDrive(2f) > NativeBodyTuning.MotionDrive(1f), "high response increases native drive");
 
         float softAtOne = NativeBodyTuning.TuneSoftness(0.1f, 1f, 1.7f, 0.7f);
         float softAtTwo = NativeBodyTuning.TuneSoftness(0.1f, 2f, 1.7f, 0.7f);
         LessOrEqual(softAtTwo, softAtOne,
             "enhanced native softness continues beyond natural maximum");
-        float motionDamping = 0.1f;
-        float motionElasticity = 0.1f;
-        float motionStiffness = 0.1f;
-        NativeBodyTuning.ApplyMotionTarget(ref motionDamping, ref motionElasticity,
-            ref motionStiffness, 2f);
-        LessOrEqual(motionDamping, 0.055f,
-            "enhanced native motion target lowers damping meaningfully");
+        var native = NativeBodyTuning.CreateFeelPreset(FleshPartId.Breast, FleshFeelPreset.Dance);
+        var atDefault = NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 1);
+        native.MotionResponse = 2f;
+        var atHigh = NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 1);
+        Near(atDefault.Damping, atHigh.Damping, "native response preserves damping");
+        Near(atDefault.Elasticity, atHigh.Elasticity, "native response preserves return frequency");
+        True(atHigh.Damping >= 0.23f, "loose MMD breast controls retain damping");
+        profile.Bra[6].AdvancedOverride = true;
+        profile.SetTargetsAll(1f, 1f, 1.5f, false, false, true);
+        True(profile.Bra[6].AdvancedOverride, "global MMD response preserves raw bone ownership");
+        Near(1.5f, profile.Bra[6].MotionResponse, "global MMD response reaches raw outfit slots");
     }
 
     private static void TestNativeBodyTargets()
@@ -276,6 +279,62 @@ internal static class Program
         }
     }
 
+    private static void TestFixedSamples()
+    {
+        double remainder = 0;
+        var first = new FleshSimulationFrame(1f / 120f, ref remainder);
+        Equal(0, first.Count, "first half frame retains input");
+        Near(0.5f, first.Alpha, "high FPS interpolates output");
+        var longFrame = new FleshSimulationFrame(1f / 20f, ref remainder);
+        Equal(3, longFrame.Count, "20 FPS performs three physics steps");
+        Near(1f / 6f, longFrame.Fraction(0), "first sample respects partial frame");
+        Near(5f / 6f, longFrame.Fraction(2), "last sample respects partial frame");
+        var next = new FleshSimulationFrame(1f / 120f, ref remainder);
+        Equal(1, next.Count, "two half frames add up to a full tick");
+        Near(0f, next.Alpha, "whole step leaves no remainder");
+        int ticks = 0;
+        for (int i = 0; i < 3000; i++)
+            ticks += new FleshSimulationFrame(1f / 15f, ref remainder).Count;
+        Equal(12000, ticks, "slow rendering loses no cumulative simulation time");
+    }
+
+    private static void TestEffectiveEditorValues()
+    {
+        foreach (FleshPartId part in new[] { FleshPartId.Breast, FleshPartId.Butt })
+        {
+            NativeBodyParams value = NativeBodyParams.CreateDefault(part);
+            NativeBodyTuning.SetTargets(value, part, 1.3f, 0.9f, 0.7f);
+            var expected = new NativeBoneValues[part == FleshPartId.Breast ? 3 : 2];
+            for (int i = 0; i < expected.Length; i++)
+                expected[i] = NativeBodyTuning.EffectiveBone(value, part, i);
+            NativeBodyTuning.BeginOverride(value, part);
+            True(value.AdvancedOverride, "per-bone editor takes ownership");
+            for (int i = 0; i < expected.Length; i++)
+            {
+                NativeBoneValues current = NativeBodyTuning.EffectiveBone(value, part, i);
+                Near(expected[i].Damping, current.Damping, "entering editor preserves damping");
+                Near(expected[i].Elasticity, current.Elasticity, "entering editor preserves elasticity");
+                Near(expected[i].Stiffness, current.Stiffness, "entering editor preserves stiffness");
+                Near(expected[i].Inert, current.Inert, "entering editor preserves inertia");
+                True(expected[i].Rotation == current.Rotation, "entering editor preserves rotation");
+            }
+            value.Bone1.Damping = 0.413f;
+            NativeBodyTuning.BeginOverride(value, part);
+            Near(0.413f, NativeBodyTuning.EffectiveBone(value, part, 1).Damping, "edits stay effective");
+        }
+        ThighParams preview = ThighParams.CreateDefault();
+        foreach (bool chain in new[] { false, true })
+        {
+            ThighParams p = ThighParams.CreateDefault();
+            p.GamePhysics = chain;
+            FleshTuning.SetSoftness(p, FleshPartId.Thigh, 0.8f);
+            True(FleshTuning.MatchesSoftnessCurve(p, FleshPartId.Thigh, preview), "mapped softness shown");
+            if (chain) p.Chain.Elasticity = 0.93f;
+            else p.Thigh00.Elasticity = 0.93f;
+            True(!FleshTuning.MatchesSoftnessCurve(p, FleshPartId.Thigh, preview), "custom coefficients labelled");
+        }
+    }
+
     private static void TestIndependentObjects()
     {
         ThighParams first = FleshTuning.CreateFeelPreset(FleshPartId.Thigh, FleshFeelPreset.Natural);
@@ -283,144 +342,53 @@ internal static class Program
         True(!ReferenceEquals(first, second), "preset instances are independent");
         True(!ReferenceEquals(first.Chain, second.Chain), "chain instances are independent");
         first.Chain.Weight = 0f;
-        Near(0.92f, second.Chain.Weight, "preset mutation isolation");
+        Near(1.06f, second.Chain.Weight, "preset mutation isolation");
     }
 
     private static void TestFeelPresets()
     {
-        FleshPartId[] parts = { FleshPartId.Thigh, FleshPartId.Arm, FleshPartId.Belly };
-        float[] stableStrength = { 0.78f, 0.68f, 0.65f };
-        float[] naturalStrength = { 0.92f, 0.80f, 0.78f };
-        float[] danceMotion = { 0.65f, 0.65f, 0.60f };
-        float[][] springBase =
+        foreach (FleshPartId part in new[] { FleshPartId.Thigh, FleshPartId.Arm, FleshPartId.Belly })
         {
-            new[] { 1.00f, 0.30f, 0.18f, 0.03f },
-            new[] { 1.4143f, 0.18f, 0.108f, 0.018f },
-            new[] { 1.1857f, 0.075f, 0.045f, 0.0075f }
-        };
-        float[][] chainBase =
-        {
-            new[] { 1.50f, 1.20f, 0.30f, 0.80f },
-            new[] { 0.80f, 0.60f, 0.60f, 0.072f },
-            new[] { 1.00f, 0.20f, 0.125f, 0.03f }
-        };
-        float[][] highSpring =
-        {
-            new[] { 1.3000f, 0.5000f, 0.2340f, 0.0390f },
-            new[] { 1.8386f, 0.2340f, 0.1404f, 0.0234f },
-            new[] { 1.5414f, 0.0975f, 0.0585f, 0.0097f }
-        };
-        float[][] highChain =
-        {
-            new[] { 1.9500f, 0.5000f, 0.3500f, 0.4500f },
-            new[] { 1.0400f, 0.7800f, 0.7800f, 0.0936f },
-            new[] { 1.3000f, 0.2600f, 0.1625f, 0.0390f }
-        };
-
-        for (int i = 0; i < parts.Length; i++)
-        {
-            ThighParams stable = FleshTuning.CreateFeelPreset(parts[i], FleshFeelPreset.Stable);
-            ThighParams natural = FleshTuning.CreateFeelPreset(parts[i], FleshFeelPreset.Natural);
-            ThighParams dance = FleshTuning.CreateFeelPreset(parts[i], FleshFeelPreset.Dance);
-
-            True(!stable.GamePhysics, parts[i] + " stable preset uses spring");
-            True(natural.GamePhysics && dance.GamePhysics,
-                parts[i] + " natural and dance presets use chain");
-            Near(0.45f, FleshTuning.GetSoftness(stable, parts[i]), parts[i] + " stable softness");
-            Near(stableStrength[i], FleshTuning.GetStrength(stable), parts[i] + " stable strength");
-            Near(0.30f, FleshTuning.GetMotionTarget(stable), parts[i] + " stable motion target");
-            Near(0.80f, FleshTuning.GetSoftness(natural, parts[i]),
-                parts[i] + " natural softness");
-            Near(naturalStrength[i], FleshTuning.GetStrength(natural), parts[i] + " natural strength");
-            Near(0.45f, FleshTuning.GetMotionTarget(natural), parts[i] + " natural motion target");
-            Near(1.00f, FleshTuning.GetSoftness(dance, parts[i]), parts[i] + " high chain softness");
-            Near(1.00f, FleshTuning.GetStrength(dance), parts[i] + " high chain strength");
-            Near(danceMotion[i],
-                FleshTuning.GetMotionTarget(dance), parts[i] + " dance motion target");
-            Near(parts[i] == FleshPartId.Thigh ? 1.08f :
-                parts[i] == FleshPartId.Arm ? 0.95f : 0.90f,
-                dance.Weight, parts[i] + " MyPreset1 spring weight");
-            Near(0.094f, dance.Thigh00.Damping, parts[i] + " MyPreset1 spring damping");
-            Near(0.0475f, dance.Thigh00.Elasticity, parts[i] + " MyPreset1 spring elasticity");
-            Near(0.0375f, dance.Thigh00.Stiffness, parts[i] + " MyPreset1 spring stiffness");
-            Near(parts[i] == FleshPartId.Belly ? 0.645f : 0.735f,
-                dance.Thigh00.Inert, parts[i] + " MyPreset1 spring inert");
-            Near(parts[i] == FleshPartId.Thigh ? 2.00f :
-                parts[i] == FleshPartId.Arm ? 0.15f : 0.50f,
-                dance.Chain.JitterFreq, parts[i] + " MyPreset1 chain frequency");
-            Near(0.575f, dance.JitterFreq, parts[i] + " MyPreset1 spring frequency");
-            Near(0.143f, dance.MotionSmooth, parts[i] + " MyPreset1 motion smoothing");
-
-            for (int bone = 0; bone < 4; bone++)
+            float previous = 0f;
+            foreach (FleshFeelPreset preset in Enum.GetValues(typeof(FleshFeelPreset)))
             {
-                Near(springBase[i][bone] * 0.75f,
-                    stable.Bones.Get(bone).Amp,
-                    parts[i] + " low spring amp " + bone);
-                Near(springBase[i][bone],
-                    natural.Bones.Get(bone).Amp,
-                    parts[i] + " medium spring amp " + bone);
-                Near(highSpring[i][bone],
-                    dance.Bones.Get(bone).Amp,
-                    parts[i] + " high spring amp " + bone);
-                Near(chainBase[i][bone] * 0.75f,
-                    stable.ChainBones.Get(bone).Amp,
-                    parts[i] + " low chain amp " + bone);
-                float mediumChainAmp = parts[i] == FleshPartId.Thigh && bone == 1
-                    ? 0.50f : chainBase[i][bone];
-                Near(mediumChainAmp,
-                    natural.ChainBones.Get(bone).Amp,
-                    parts[i] + " medium chain amp " + bone);
-                Near(highChain[i][bone],
-                    dance.ChainBones.Get(bone).Amp,
-                    parts[i] + " high chain amp " + bone);
-                Near(1f, dance.Bones.Get(bone).AxisX,
-                    parts[i] + " high spring axis X " + bone);
-                Near(parts[i] == FleshPartId.Thigh ? 0f : 1f,
-                    dance.Bones.Get(bone).AxisY,
-                    parts[i] + " high spring axis Y " + bone);
-                Near(1f, dance.Bones.Get(bone).AxisZ,
-                    parts[i] + " high spring axis Z " + bone);
-                True(dance.Bones.Get(bone).RotCalc && dance.ChainBones.Get(bone).RotCalc,
-                    parts[i] + " high rotation calculation " + bone);
-            }
-
-            foreach (ThighParams level in new[] { stable, natural })
-            {
-                float expectedStrength = FleshTuning.GetStrength(level);
-                float expectedSoftness = FleshTuning.GetSoftness(level, parts[i]);
-                level.GamePhysics = !level.GamePhysics;
-                Near(expectedStrength, FleshTuning.GetStrength(level),
-                    parts[i] + " strength survives solver switch");
-                Near(expectedSoftness, FleshTuning.GetSoftness(level, parts[i]),
-                    parts[i] + " softness survives solver switch");
+                var p = FleshTuning.CreateFeelPreset(part, preset);
+                True(FleshTuning.GetMotionTarget(p) > previous, part + " tier motion order");
+                previous = FleshTuning.GetMotionTarget(p);
+                foreach (bool chain in new[] { false, true })
+                {
+                    p.GamePhysics = chain;
+                    True(FleshTuning.MatchesSoftnessCurve(p, part, ThighParams.CreateDefault()), part + " honest preset softness");
+                    var amounts = chain ? p.ChainBones : p.Bones;
+                    if (part == FleshPartId.Thigh)
+                    {
+                        True(amounts.Get(2).Amp > amounts.Get(3).Amp * 5, "thigh priority over calf");
+                        True(amounts.Get(1).Amp <= 0.50f, "thigh structural limit");
+                        True(amounts.Get(3).RotAmp <= 0.06f, "calf rotation restrained");
+                    }
+                }
+                p.Enabled = false;
+                p.ChainBones.Get(1).Enabled = false;
+                p.ChainBones.Get(2).AxisX = 0.19f;
+                FleshTuning.ApplyFeelPreset(p, part, preset);
+                True(!p.Enabled && !p.ChainBones.Get(1).Enabled && p.GamePhysics, "presets preserve choices");
+                Near(0.19f, p.ChainBones.Get(2).AxisX, "preset preserves axis");
             }
         }
-
-        NativeBodyParams breastLow = NativeBodyTuning.CreateFeelPreset(
-            FleshPartId.Breast, FleshFeelPreset.Stable);
-        NativeBodyParams breastMedium = NativeBodyTuning.CreateFeelPreset(
-            FleshPartId.Breast, FleshFeelPreset.Natural);
-        NativeBodyParams breastHigh = NativeBodyTuning.CreateFeelPreset(
-            FleshPartId.Breast, FleshFeelPreset.Dance);
-        NativeBodyParams buttLow = NativeBodyTuning.CreateFeelPreset(
-            FleshPartId.Butt, FleshFeelPreset.Stable);
-        NativeBodyParams buttMedium = NativeBodyTuning.CreateFeelPreset(
-            FleshPartId.Butt, FleshFeelPreset.Natural);
-        NativeBodyParams buttHigh = NativeBodyTuning.CreateFeelPreset(
-            FleshPartId.Butt, FleshFeelPreset.Dance);
-        Near(0.40f, breastLow.Strength, "breast low strength");
-        Near(0.50f, breastMedium.Strength, "breast medium strength capped for collision safety");
-        Near(0.95f, breastHigh.Strength, "breast high MyPreset1 strength");
-        Near(0.38f, buttLow.Strength, "butt low strength");
-        Near(0.58f, buttMedium.Strength, "butt medium strength");
-        Near(1.20f, buttHigh.Strength, "butt high MyPreset1 strength");
-        Near(0.50f, breastLow.Softness, "native low softness");
-        Near(0.75f, breastMedium.Softness, "native medium softness");
-        Near(0.90f, breastHigh.Softness, "breast high MyPreset1 softness");
-        Near(1.20f, buttHigh.Softness, "butt high MyPreset1 softness");
-        Near(0.40f, buttLow.MotionResponse, "native low motion");
-        Near(0.60f, buttMedium.MotionResponse, "native medium motion");
-        Near(0.75f, buttHigh.MotionResponse, "native high motion");
+        float lastBreast = 0f, lastButt = 0f;
+        foreach (FleshFeelPreset preset in Enum.GetValues(typeof(FleshFeelPreset)))
+        {
+            var profile = new NativeBustProfile();
+            profile.Tops[6].Enabled = false;
+            profile.ApplyDanceLevel(preset);
+            True(profile.Naked.MotionResponse > profile.Bra[0].MotionResponse &&
+                profile.Bra[0].MotionResponse > profile.Tops[0].MotionResponse, "clothing-aware preset");
+            True(!profile.Tops[6].Enabled && profile.Tops[6].Strength == profile.Tops[0].Strength, "all coordinate slots");
+            var butt = NativeBodyTuning.CreateFeelPreset(FleshPartId.Butt, preset);
+            True(profile.Tops[0].MotionResponse > lastBreast && butt.MotionResponse > lastButt, "native tier order");
+            lastBreast = profile.Tops[0].MotionResponse;
+            lastButt = butt.MotionResponse;
+        }
     }
 
     private static void TestCardBoundsAndDeadKeys()
@@ -574,27 +542,15 @@ internal static class Program
             "angle-axis -359 degrees follows the +1 degree shortest path");
         Near(0f, FleshSolverMath.NormalizeSignedAngle(float.NaN),
             "non-finite angle-axis input is neutralized");
-        Near(0.011f, FleshSolverMath.Median3(0.010f, 0.200f, 0.011f),
-            "median guard rejects a positive one-frame spike");
-        Near(-0.011f, FleshSolverMath.Median3(-0.010f, -0.200f, -0.011f),
-            "median guard rejects a negative one-frame spike");
-        Near(0.011f, FleshSolverMath.Median3(0.010f, 0.011f, 0.012f),
-            "median guard preserves the middle of smooth monotonic motion");
-        UnityEngine.Vector3 guarded = FleshSolverMath.Median3(
-            new UnityEngine.Vector3(0.010f, -0.010f, 0.020f),
-            new UnityEngine.Vector3(0.500f, -0.011f, 0.021f),
-            new UnityEngine.Vector3(0.011f, -0.500f, 0.022f));
-        Near(0.011f, guarded.x, "vector median guards translation spike");
-        Near(-0.011f, guarded.y, "vector median guards angular spike");
-        Near(0.021f, guarded.z, "vector median preserves smooth component");
-        True(!FleshSolverMath.IsChainAnchorTeleport(0.079f, 34.9f),
-            "ordinary Timeline motion remains a physics input");
-        True(FleshSolverMath.IsChainAnchorTeleport(0.081f, 0f),
-            "whole-character Timeline translation is treated as a teleport");
-        True(FleshSolverMath.IsChainAnchorTeleport(0f, 35.1f),
-            "whole-character Timeline rotation is treated as a teleport");
-        True(FleshSolverMath.IsChainAnchorTeleport(float.NaN, 0f),
-            "invalid anchor motion fails safe instead of entering physics");
+        var still = UnityEngine.Vector3.zero;
+        var move = new UnityEngine.Vector3(0.1f, 0f, 0f);
+        True(!FleshSolverMath.IsPoseCut(move * 0.79f, still, 1f / 60f, 0.08f), "ordinary motion stays live");
+        True(FleshSolverMath.IsPoseCut(move, still, 1f / 60f, 0.08f), "instant root jump resets");
+        True(FleshSolverMath.IsPoseCut(move, still, 1f / 15f, 0.08f), "a long frame still detects a jump from rest");
+        True(!FleshSolverMath.IsPoseCut(move, move * 15f, 1f / 15f, 0.08f), "fast continuous low FPS motion stays live");
+        True(FleshSolverMath.IsPoseCut(move * 10f, move * 150f, 1f / 15f, 0.08f), "large jumps always reset");
+        True(FleshSolverMath.IsPoseCut(new UnityEngine.Vector3(float.NaN, 0f, 0f), still, 1f / 60f, 0.08f),
+            "invalid root motion resets");
         UnityEngine.Vector3 bellyStable = new UnityEngine.Vector3(0.004f, -0.002f, 0.001f);
         UnityEngine.Vector3 bellyBase = FleshSolverMath.ClampBellyBase(bellyStable,
             bellyStable + new UnityEngine.Vector3(0f, 0.20f, 0f));
@@ -640,40 +596,26 @@ internal static class Program
         Near(FleshSolverMath.DanceResponseScale(1f, 0.8f, 0.35f),
             FleshSolverMath.DanceResponseScale(float.NaN, 0.8f, 0.35f),
             "invalid dance gain uses safe reference");
-        Near(0.92f, FleshSolverMath.MotionFollowFraction(0f),
-            "zero motion target follows animated movement");
-        Near(0.485f, FleshSolverMath.MotionFollowFraction(0.5f),
-            "middle motion target creates balanced lag");
-        Near(0.05f, FleshSolverMath.MotionFollowFraction(1f),
-            "maximum motion target preserves world inertia");
-        Near(0.05f, FleshSolverMath.MotionFollowFraction(2f),
-            "enhanced motion target keeps anti-snap follow floor");
         Near(0f, FleshSolverMath.ChainReturnResponse(0f),
             "zero chain frequency still disables return force");
         Near(0.4472136f, FleshSolverMath.ChainReturnResponse(0.20f),
             "low chain frequency keeps useful return response");
         Near(1f, FleshSolverMath.ChainReturnResponse(1f),
             "reference chain frequency keeps full return response");
-        Near(1f, FleshSolverMath.ChainReturnResponse(2f),
-            "high chain frequency stays inside normalized return response");
+        Near(1.4142136f, FleshSolverMath.ChainReturnResponse(2f),
+            "enhanced chain frequency raises the return rate above reference");
         Near(1.35f, FleshSolverMath.TargetRangeScale(1f, 1f),
             "natural target keeps established visible range");
         Near(2f, FleshSolverMath.TargetRangeScale(2f, 2f),
             "enhanced target receives expanded safe visible range");
-        float previousFollow = 1f;
         float previousRange = 0f;
         for (int i = 0; i <= 20; i++)
         {
             float target = i / 10f;
-            float follow = FleshSolverMath.MotionFollowFraction(target);
             float range = FleshSolverMath.TargetRangeScale(0.8f, target);
-            LessOrEqual(follow, previousFollow,
-                "motion target monotonically reduces rigid following " + i);
             GreaterOrEqual(range, previousRange,
                 "motion target monotonically expands safe visible range " + i);
-            GreaterOrEqual(follow, 0.05f, "motion follow keeps anti-snap floor " + i);
             LessOrEqual(range, 2f, "target visible range stays inside safety cap " + i);
-            previousFollow = follow;
             previousRange = range;
         }
 
@@ -694,20 +636,6 @@ internal static class Program
             "frame rate adjustment splits a reference step");
         Near(0f, FleshSolverMath.AdjustPerFrameRate(float.NaN, 1f / 60f),
             "invalid reference strength uses safe zero");
-        Near(1.4f, FleshSolverMath.ChainMotionTimeScale(FleshPartId.Thigh, 1f / 30f),
-            "thigh chain low FPS drive compensation");
-        Near(1f, FleshSolverMath.ChainMotionTimeScale(FleshPartId.Thigh, 1f / 60f),
-            "thigh chain reference FPS drive compensation");
-        Near(0.8352f, FleshSolverMath.ChainMotionTimeScale(FleshPartId.Thigh, 1f / 157f),
-            "thigh chain high FPS drive compensation");
-        Near(1f, FleshSolverMath.ChainMotionTimeScale(FleshPartId.Arm, 1f / 30f),
-            "arm chain needs no topology compensation");
-        Near(0.0003f, FleshSpringSolver.ActivationThreshold(1f),
-            "spring activation threshold at full amplitude");
-        Near(0.000075f, FleshSpringSolver.ActivationThreshold(0.25f),
-            "spring activation threshold scales for belly");
-        Near(0.000045f, FleshSpringSolver.ActivationThreshold(0f),
-            "spring activation threshold keeps a noise floor");
         Near(1f, FleshSpringSolver.PartDriveScale(FleshPartId.Thigh),
             "thigh spring drive scale");
         Near(1f, FleshSpringSolver.PartDriveScale(FleshPartId.Arm),

@@ -4,22 +4,8 @@ namespace ThighPhysicsController;
 internal static class FleshSpringSolver
 {
     /// <summary>
-    /// Suppresses sub-pixel noise without disabling low-amplitude parts. The old
-    /// fixed 0.3 mm threshold was larger than Belly's useful offset after its 0.25x
-    /// per-bone amplitude, so Belly spring motion was snapped to zero every frame.
-    /// </summary>
-    public static float ActivationThreshold(float amplitude)
-    {
-        amplitude = FleshValue.Clamp(amplitude, 0f,
-            FleshParameterRanges.BoneAmplitudeMax, 1f);
-        float scale = amplitude < 0.15f ? 0.15f : amplitude > 1f ? 1f : amplitude;
-        return 0.0003f * scale;
-    }
-
-    /// <summary>
-    /// Belly's default spring Amp is 0.25, and the spring drive already multiplies
-    /// by Amp before the final write limit. Compensate that input attenuation once;
-    /// the output remains bounded by the original per-bone amplitude limit.
+    /// Preserve the belly's reference response at its default 0.25 output amplitude.
+    /// Per-bone output limits still bound the final displacement.
     /// </summary>
     public static float PartDriveScale(FleshPartId part)
     {

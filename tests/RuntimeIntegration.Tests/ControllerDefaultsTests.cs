@@ -20,6 +20,8 @@ internal static class ControllerDefaultsTests
         run("enabling male default-off restores an active native bridge", EnablePolicyNow);
         run("male setting update leaves loaded female choices alone", LoadedFemaleUnaffected);
         run("isolated male load still remembers edited tuning", IsolatedTuningRemembered);
+        run("v5 XML and card preserve advanced values across outfit slots", PresetRoundTrip);
+        run("v4 XML restores mapped controls and locale decimals", LegacyPreset);
     }
 
     private static void Reset()
@@ -230,6 +232,73 @@ internal static class ControllerDefaultsTests
         third.ReloadForTest(false);
         AllOff(third);
         Assert(Math.Abs(third.ButtParams.Softness - 0.4f) < 0.0001f, "isolated load detached active tuning from session memory");
+    }
+
+    private static void PresetRoundTrip()
+    {
+        Reset();
+        ThighPhysicsControllerPlugin.RememberPerCharacter.Value = false;
+        ThighPhysicsControllerPlugin.ApplyDefaultsToAllCharacters.Value = false;
+        ThighPhysicsControllerPlugin.ForceEnable.Value = false;
+        ThighController source = Create(1);
+        source.ArmParams.Enabled = false;
+        source.ArmParams.ChainBones.Get(2).RotAmp = 0.43219876f;
+        source.BreastProfile.Naked.AdvancedOverride = true;
+        source.BreastProfile.Naked.Bone1.Set(false, 0.4132156f, 0.32f, 0.27f, 0.61f);
+        source.ButtParams.AdvancedOverride = true;
+        source.ButtParams.Bone1.Inert = 0.31415927f;
+        source.BreastProfile.Bra[6].Strength = 1.01234567f;
+        source.BreastProfile.Tops[3].MotionResponse = 1.481256f;
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".xml");
+        var originalCulture = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("de-DE");
+            source.SavePreset(path);
+            var fromXml = Create(1);
+            fromXml.LoadPreset(path);
+            AssertTuning(fromXml);
+            source.SaveForTest();
+            var fromCard = Create(1);
+            fromCard.TestCardData = source.TestCardData;
+            fromCard.ReloadForTest(false);
+            AssertTuning(fromCard);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = originalCulture; File.Delete(path); }
+    }
+
+    private static void AssertTuning(ThighController loaded)
+    {
+        Assert(!loaded.ArmParams.Enabled && loaded.ArmParams.ChainBones.Get(2).RotAmp == 0.43219876f,
+            "lost part enable or chain rotation multiplier");
+        var breast = loaded.BreastProfile.Naked;
+        Assert(breast.AdvancedOverride && !breast.Bone1.IsRotationCalc && breast.Bone1.Damping == 0.4132156f
+            && breast.Bone1.Elasticity == 0.32f && breast.Bone1.Stiffness == 0.27f && breast.Bone1.Inert == 0.61f,
+            "lost raw breast coefficients");
+        Assert(loaded.ButtParams.AdvancedOverride && loaded.ButtParams.Bone1.Inert == 0.31415927f
+            && loaded.BreastProfile.Bra[6].Strength == 1.01234567f
+            && loaded.BreastProfile.Tops[3].MotionResponse == 1.481256f, "lost native or outfit state");
+    }
+
+    private static void LegacyPreset()
+    {
+        Reset();
+        var controller = Create(1);
+        controller.Params.Enabled = false;
+        var breast = controller.GetNativeParams(FleshPartId.Breast);
+        breast.AdvancedOverride = true;
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".xml");
+        try
+        {
+            File.WriteAllText(path, "<XMLParamThigh Version='4'><MotionGain>2,125</MotionGain><ChainBoneAmps>" +
+                "<Bone Type='Thigh02' Amp='0,725'/></ChainBoneAmps><BreastPart><Strength>0,88</Strength>" +
+                "</BreastPart></XMLParamThigh>", System.Text.Encoding.UTF8);
+            controller.LoadPreset(path);
+            Assert(!breast.AdvancedOverride && breast.Strength == 0.88f, "legacy native preset masked by raw override");
+            Assert(!controller.Params.Enabled && controller.Params.MotionGain == 2.125f &&
+                controller.Params.ChainBones.Get(1).Amp == 0.725f, "legacy decimal or missing switch mishandled");
+        }
+        finally { File.Delete(path); }
     }
 
     private static void Assert(bool condition, string message)

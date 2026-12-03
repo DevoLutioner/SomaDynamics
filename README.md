@@ -1,4 +1,4 @@
-# Soma Dynamics｜形体动力学控制器 v1.0.3.10
+# Soma Dynamics｜形体动力学控制器 v1.0.4.0（本地候选版）
 
 Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）的统一形体
 物理控制器，分别提供匹配游戏的安装包，管理大腿、手臂、腹部、胸部和臀部。
@@ -6,6 +6,8 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 内部 GUID、DLL、安装目录和角色卡数据键继续沿用 `ThighPhysicsController`，以兼容旧卡、
 配置和现有安装。
+
+大腿、手臂和腹部现在以固定 60 Hz 积分。强度 0 清除这三个部位的摆动；动作响应 0 保留重力。胸臀继续使用游戏原生碰撞链，可在高级面板查看并接管实际骨骼系数。
 
 ## 1.0 至 1.0.3.10 修复总览
 
@@ -48,13 +50,12 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 [`docs/USER_GUIDE.zh-CN.md`](docs/USER_GUIDE.zh-CN.md)
 
-先从 [Releases](https://github.com/DevoLutioner/SomaDynamics/releases/tag/v1.0.3.10)
-选择与游戏匹配的包：
+本地候选构建的安装包位于 `packaging` 目录。
 
 | 游戏 | 安装包 | 游戏内需要的依赖 |
 | --- | --- | --- |
-| Koikatu / Koikatsu Party（KK） | `SomaDynamics_1.0.3.10.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
-| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_1.0.3.10.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
+| Koikatu / Koikatsu Party（KK） | `SomaDynamics_1.0.4.0.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
+| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_1.0.4.0.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
 
 两版都需要 BepInEx 5，沿用同一插件 GUID 与卡片扩展数据格式。DLL 必须匹配游戏；
 把 KK 包或 DLL 改名为 KKS 不能转换版本。
@@ -71,7 +72,7 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 ### 全身控制
 
-顶部只保留一组全身控制，统一作用于五个部位：
+展开顶部的「全身 Global」可查看五个部位的目标平均值。调整其中一项会将五个部位的该项目标设为同值。
 
 - `摆动强度 Swing`
 - `柔顺度 Softness`
@@ -79,11 +80,9 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 三项范围均为 `0–2`：`0–1` 是常用区，`1–2` 是受安全限幅保护的增强区。
 
-`低 / 中 / 高` 不改写各部位的求解模式。中档逐骨 Amp 采用原有 `MyPreset` 基准，低档为
-该基准的 0.75 倍；高档则精确采用 `MyPreset1.xml` 中 Spring/Chain 两套参数、逐骨 Amp
-和轴向值，胸部/臀部三项目标也使用同一预设中的数值。
-因此应用任意档位后，仍可独立组合三个部位的 Spring / Chain，且档位
-差异不会在切换模式后丢失。
+三档分别为「低 · 轻舞」「中 · 律动」「高 · 强拍」。三档都以胸臀和大腿表现舞蹈重心，小腿只保留较小的摆动。穿上上衣时，高档胸部的动作响应从裸身的 1.22 调为 1.10。已有卡片与 XML 仍可直接加载。
+
+「常用调节」提供三档预设、五个部位和三个滑块。「高级调节」提供逐骨、轴向和求解系数。「设置与文件」提供全身联调、默认值、Timeline 及 XML。
 
 ### 部位控制
 
@@ -93,7 +92,7 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 - 胸部、臀部：`启用参数接管` 只决定是否由插件覆盖原生链参数；关闭后恢复游戏原值，
   不会关闭游戏本身的碰撞物理。
 - 基础页只显示三项目标参数和当前部位复位。
-- 高级页显示求解器、逐骨、轴向和配置文件导入/导出。
+- 高级页显示求解器、逐骨和轴向参数。「预设文件 Profiles」提供 XML 导入和导出。
 
 ### 默认值与预设
 
@@ -111,6 +110,8 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 参数实时生效并随角色卡保存。高级 XML 配置保存完整的五部位组合。
 
+MMD 播放时，「动作响应」控制动作带出的摆幅。胸臀维持当前阻尼，腹部过滤快变输入。胸部与腹部均可单独调节，无需连带改变四肢。
+
 ### 复位
 
 - `恢复推荐基线 Reset`：只重置当前部位。
@@ -127,8 +128,8 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 | Motion gain | 0–10 | 动作输入原始增益 |
 | Damping / Elasticity / Stiffness | 0–1 | 阻尼、弹性和刚性 |
 | Inert | 0–1.5 | 自定义求解器惯性；原生链保持 0–1 |
-| Jitter frequency | 0–5 | 响应频率 |
-| Motion smooth | 0.05–1 | Spring 动作平滑 |
+| 回弹速度（旧 XML 名 JitterFreq） | 0–5 | 回弹系数倍率，1 为参考值 |
+| 输入跟随（Motion smooth） | 0.05–1 | 越大越快跟随动作输入 |
 | Per-bone Amp | 0–4 | 单骨位移幅度 |
 | Axis / Rotation | 0–2 | 单骨轴向与旋转倍率 |
 | Native Gravity | -0.003–0.003 | 胸臀原生链重力 |
@@ -157,12 +158,12 @@ BPC 开发术语。完成迁移后，不需要同时启用以下旧插件：
 
 ## 兼容与数据版本
 
-- 插件版本：`1.0.3.10`
+- 插件版本：`1.0.4.0`
 - 卡片数据版本：`61`
-- XML 版本：`4`
+- XML 版本：`5`
 - GUID：`codex.koikatumanager.thighphysicscontroller`
 
-v60 的实验胸臀 Spring 键会被安全忽略。旧卡的原生胸臀参数和 v1/v2/v3 XML 会继续迁移；
+v60 的实验胸臀 Spring 键会被安全忽略。兼容旧卡和 XML v1–v4。新版 XML 同时保存胸臀逐骨覆盖、胸部服装槽和 Chain 逐骨旋转倍率。
 v54 是已归档的坏版本，不应回滚使用。
 
 ## 构建
@@ -186,11 +187,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Build-ThighPhysicsCo
 
 KK 产物：
 
-- `packaging\SomaDynamics_1.0.3.10\`
-- `packaging\SomaDynamics_1.0.3.10.zip`
-- `packaging\SomaDynamics_1.0.3.10.zip.sha256`
+- `packaging\SomaDynamics_1.0.4.0\`
+- `packaging\SomaDynamics_1.0.4.0.zip`
+- `packaging\SomaDynamics_1.0.4.0.zip.sha256`
 
-KKS 产物使用 `SomaDynamics_KKS_1.0.3.10` 前缀，具有相同的目录、ZIP 和 SHA-256 文件结构。
+KKS 产物使用 `SomaDynamics_KKS_1.0.4.0` 前缀，具有相同的目录、ZIP 和 SHA-256 文件结构。
 
 Issue #15 的失败对照、实际 KKS Unity 加载结果及验证范围见
 [`docs/ISSUE-15-VALIDATION.md`](docs/ISSUE-15-VALIDATION.md)。
