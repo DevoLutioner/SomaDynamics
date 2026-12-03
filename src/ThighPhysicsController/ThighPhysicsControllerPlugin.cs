@@ -1343,13 +1343,16 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         float sliderValue, bool hasSlider)
     {
         value = FleshValue.Clamp(value, min, max, min);
+        // Preserve sub-micro gravity input while hiding inverse-mapping roundoff
+        // such as 0.9400001 in the ordinary controls. Stored floats stay intact.
+        string format = max <= FleshParameterRanges.NativeGravityMax ? "0.########" : "0.######";
         bool sliderMoved = hasSlider && sliderValue != value;
         if (sliderMoved) value = FleshValue.Clamp(sliderValue, min, max, value);
         string buffer;
         float last;
         if (!_editBuffers.TryGetValue(id, out buffer) || !_lastValues.TryGetValue(id, out last) ||
             last != value || sliderMoved)
-            buffer = value.ToString("0.#######", CultureInfo.InvariantCulture);
+            buffer = value.ToString(format, CultureInfo.InvariantCulture);
         GUI.SetNextControlName(id);
         string text = GUILayout.TextField(buffer, GUILayout.Width(width));
         bool focused = GUI.GetNameOfFocusedControl() == id;
@@ -1360,7 +1363,7 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
             value = FleshValue.Clamp(parsed, min, max, value);
         // Keep partial entries such as "-" or "0." while editing. On blur show
         // exactly the value accepted by this control, including range clamping.
-        _editBuffers[id] = focused ? text : value.ToString("0.#######", CultureInfo.InvariantCulture);
+        _editBuffers[id] = focused ? text : value.ToString(format, CultureInfo.InvariantCulture);
         _lastValues[id] = value;
         return value;
     }
