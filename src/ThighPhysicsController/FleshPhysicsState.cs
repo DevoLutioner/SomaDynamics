@@ -30,6 +30,7 @@ internal sealed class FleshBone
     public Vector3 PreviousTilt;
     public int BoneIndex;
     public Vector3 LastApplied;
+    public Vector3 BellyRestWorld;
     public Vector3 FrameBase;
     public Vector3 LastAppliedLocal;
     public Vector3 RotSmoothed;
