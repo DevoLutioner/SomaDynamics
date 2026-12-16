@@ -23,6 +23,7 @@ internal static class Program
             TestSolverScalarMath();
             TestChainFrameScalars();
             TestFixedSamples();
+            TestThighBodySpace();
             TestEffectiveEditorValues();
             TestIndependentObjects();
             TestCardBoundsAndDeadKeys();
@@ -137,6 +138,15 @@ internal static class Program
         Near(0f, NativeBodyTuning.MotionDrive(0f), "zero carries the root motion");
         True(NativeBodyTuning.MotionDrive(2f) > NativeBodyTuning.MotionDrive(1f), "high response increases native drive");
 
+        Near(0f, NativeBodyTuning.BustMotionDrive(0f), "zero bust response");
+        Near(NativeBodyTuning.MotionDrive(0.84f), NativeBodyTuning.BustMotionDrive(0.84f), "medium bust drive");
+        float previousDrive = 0f;
+        for (int i = 1; i <= 80; i++)
+        {
+            float drive = NativeBodyTuning.BustMotionDrive(i / 40f);
+            True(drive > previousDrive && drive < 1.75f, "progressive bust gain " + i);
+            previousDrive = drive;
+        }
         float softAtOne = NativeBodyTuning.TuneSoftness(0.1f, 1f, 1.7f, 0.7f);
         float softAtTwo = NativeBodyTuning.TuneSoftness(0.1f, 2f, 1.7f, 0.7f);
         LessOrEqual(softAtTwo, softAtOne,
@@ -152,8 +162,25 @@ internal static class Program
         True(baseBone.Damping >= 0.23f && baseBone.Damping > atHigh.Damping &&
             atHigh.Damping > tip.Damping && tip.Damping >= 0.10f, "chest base stays supported while the tip rebounds");
         native.Softness = 2f;
-        True(NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 2).Damping >= 0.30f,
-            "maximum custom softness keeps terminal damping");
+        var softMid = NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 1);
+        var softEnd = NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 2);
+        True(softMid.Damping > softEnd.Damping && softEnd.Damping >= 0.12f &&
+            softEnd.Elasticity >= 0.05f && softEnd.Elasticity < softMid.Elasticity &&
+            softEnd.Inert < softMid.Inert, "maximum softness has distinct, bounded middle and terminal response");
+        for (int wear = 0; wear < 3; ++wear)
+        {
+            NativeBodyTuning.ApplyFeelPreset(native, FleshPartId.Breast, FleshFeelPreset.Natural, wear);
+            Near(native.MotionResponse, NativeBodyTuning.MediumBustResponse(wear), "restore current medium response");
+            var mid = NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 1);
+            var end = NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 2);
+            True(mid.Inert > end.Inert && mid.Elasticity > end.Elasticity && mid.Damping > end.Damping,
+                "medium bust motion has separate follow-through for wear " + wear);
+            native.Gravity = -0.00025f;
+            Near(NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 1).Elasticity,
+                NativeBodyTuning.EffectiveBone(native, FleshPartId.Breast, 2).Elasticity,
+                "custom gravity preserves terminal static balance");
+            native.Gravity = 0f;
+        }
         profile.Bra[6].AdvancedOverride = true;
         profile.SetTargetsAll(1f, 1f, 1.5f, false, false, true);
         True(profile.Bra[6].AdvancedOverride, "global MMD response preserves raw bone ownership");
@@ -283,6 +310,20 @@ internal static class Program
                     part + " enhanced softness survives card round trip chain=" + chain);
             }
         }
+    }
+
+    private static void TestThighBodySpace()
+    {
+        var p = new ChainParticle {
+            ThighHistory = new UnityEngine.Vector3(-0.03f, 0, 0),
+            PreviousOutput = new UnityEngine.Vector3(0.005f, 0, 0),
+            Output = new UnityEngine.Vector3(0.04f, 0, 0)
+        };
+        var q = new UnityEngine.Quaternion { z = 0.70710678f, w = 0.70710678f };
+        var gain = new UnityEngine.Vector3(1, 2, 1);
+        var value = FleshChainSolver.InterpolateThigh(p, 0.5f, q, gain, 0.02f);
+        Near(0f, value.x, "thigh rotation into body space");
+        Near(0.0075f, value.y, "thigh directional gain and per-sample limits");
     }
 
     private static void TestFixedSamples()

@@ -16,8 +16,9 @@ internal sealed class NativeDynamicBoneBridge
         .GetField("Particles", BindingFlags.Instance | BindingFlags.NonPublic);
 
     private readonly ChaControl _control;
-    private readonly Dictionary<int, TargetSnapshot> _original =
-        new Dictionary<int, TargetSnapshot>();
+    // One owner per native slot. A disabled slot must not keep a stale snapshot
+    // or rewrite settings later made by another bone editor.
+    private readonly TargetSnapshot[] _original = new TargetSnapshot[4];
     private readonly Dictionary<int, int> _loggedMode = new Dictionary<int, int>();
 
     internal NativeDynamicBoneBridge(ChaControl control)
@@ -30,39 +31,50 @@ internal sealed class NativeDynamicBoneBridge
         if (_control == null || value == null)
             return;
         int firstKind = part == FleshPartId.Breast ? 0 : 2;
-        ApplyTarget(_control.getDynamicBoneBust((ChaInfo.DynamicBoneKind)firstKind), part, value,
+        bool changed = ApplyTarget(_control.getDynamicBoneBust((ChaInfo.DynamicBoneKind)firstKind), part, value,
             firstKind);
-        ApplyTarget(_control.getDynamicBoneBust((ChaInfo.DynamicBoneKind)(firstKind + 1)), part,
+        changed |= ApplyTarget(_control.getDynamicBoneBust((ChaInfo.DynamicBoneKind)(firstKind + 1)), part,
             value, firstKind + 1);
         // Match BPC's commit order: write both breast tables first, then capture
         // the currently displayed shape as the DynamicBone baseline once.
-        if (part == FleshPartId.Breast)
+        if (changed && part == FleshPartId.Breast)
             _control.ReSetupDynamicBoneBust(0);
     }
 
     internal void RestoreAll()
     {
-        foreach (TargetSnapshot snapshot in _original.Values)
+        bool refresh = false;
+        for (int kind = 0; kind < _original.Length; ++kind)
+        {
+            var snapshot = _original[kind];
+            if (snapshot == null) continue;
+            _original[kind] = null;
             snapshot.Restore();
-        _original.Clear();
-        if (_control != null)
-            _control.ReSetupDynamicBoneBust(0);
+            if (kind < 2 && snapshot.Target != null && _control != null &&
+                snapshot.Target == _control.getDynamicBoneBust((ChaInfo.DynamicBoneKind)kind))
+                refresh = true;
+        }
+        if (refresh) _control.ReSetupDynamicBoneBust(0);
     }
 
-    private void ApplyTarget(DynamicBone_Ver02 target, FleshPartId part, NativeBodyParams value,
+    private bool ApplyTarget(DynamicBone_Ver02 target, FleshPartId part, NativeBodyParams value,
         int kind)
     {
-        if (target == null)
-            return;
-        int id = target.GetInstanceID();
-        if (!_original.ContainsKey(id))
-            _original[id] = new TargetSnapshot(target, ParticlesField);
-        if (!value.Enabled)
+        var prior = _original[kind];
+        if (prior != null && (!value.Enabled || target == null || prior.Target != target))
         {
-            _original[id].Restore();
-            LogMode(id, part, kind, "Original", 0, value);
-            return;
+            _original[kind] = null;
+            prior.Restore();
+            if (!value.Enabled && target != null && prior.Target == target)
+            {
+                LogMode(target.GetInstanceID(), part, kind, "Original", 0, value);
+                return true;
+            }
         }
+        if (!value.Enabled || target == null) return false;
+        int id = target.GetInstanceID();
+        if (_original[kind] == null)
+            _original[kind] = new TargetSnapshot(target, ParticlesField, part == FleshPartId.Breast);
 
         if (!target.enabled)
             target.enabled = true;
@@ -70,7 +82,10 @@ internal sealed class NativeDynamicBoneBridge
         NativeMotionFrame motionFrame;
         if (!MotionFrames.TryGetValue(target, out motionFrame))
             MotionFrames.Add(target, motionFrame = new NativeMotionFrame());
-        motionFrame.MotionDrive = NativeBodyTuning.MotionDrive(value.MotionResponse);
+        motionFrame.BindProfile(value);
+        motionFrame.MotionDrive = part == FleshPartId.Breast && !value.AdvancedOverride
+            ? NativeBodyTuning.BustMotionDrive(value.MotionResponse)
+            : NativeBodyTuning.MotionDrive(value.MotionResponse);
         if (!FleshValue.IsFinite(target.UpdateRate) || target.UpdateRate <= 0f) target.UpdateRate = 60f;
         // DynamicBone discards the outstanding fraction when it hits its loop cap.
         // Allow one spare step for a partial tick carried in from the previous frame.
@@ -83,6 +98,7 @@ internal sealed class NativeDynamicBoneBridge
             ? ApplyBreast(target, value)
             : ApplyButt(target, value);
         LogMode(id, part, kind, "NativeChain", matched, value);
+        return true;
     }
 
     private void LogMode(int id, FleshPartId part, int kind, string mode, int matched,
@@ -185,6 +201,82 @@ internal sealed class NativeDynamicBoneBridge
     private static readonly Dictionary<DynamicBone_Ver02, NativeMotionFrame> MotionFrames =
         new Dictionary<DynamicBone_Ver02, NativeMotionFrame>();
 
+    // Preserve the MMD pose scheduler. Its optional smooth solver must yield
+    // to the normal game loop for exactly the chains that Soma owns.
+    internal static bool InstallNativePriority(Harmony harmony)
+    {
+        foreach (Assembly a in AppDomain.CurrentDomain.GetAssemblies())
+        {
+            Type solver = a.GetType("MmdDynamicBoneStabilizer.HighFpsSmoothSolver", false);
+            Type plugin = a.GetType("MmdDynamicBoneStabilizer.Plugin", false);
+            if (solver == null || plugin == null) continue;
+            const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance;
+            MethodInfo solve = solver.GetMethod("OnVer02UpdateDynamicBones", flags,
+                null, new[] { typeof(DynamicBone_Ver02), typeof(float) }, null);
+            if (solve == null || solve.ReturnType != typeof(bool)) continue;
+            harmony.Patch(solve, prefix: new HarmonyMethod(typeof(NativeDynamicBoneBridge),
+                nameof(YieldBodySolver)));
+            MethodInfo skip = plugin.GetMethod("ShouldRestoreSkippedFrameCompensation", flags,
+                null, new[] { typeof(Component) }, null);
+            if (skip != null && skip.ReturnType == typeof(bool))
+                harmony.Patch(skip, prefix: new HarmonyMethod(typeof(NativeDynamicBoneBridge),
+                    nameof(YieldBodySkip)));
+            return true;
+        }
+        return false;
+    }
+
+    private static bool YieldBodySolver(DynamicBone_Ver02 __0, ref bool __result)
+    {
+        if (ReferenceEquals(__0, null) || !MotionFrames.ContainsKey(__0)) return true;
+        __result = true; // allow DynamicBone_Ver02.UpdateDynamicBones
+        return false;
+    }
+
+    private static bool YieldBodySkip(Component __0, ref bool __result)
+    {
+        var body = __0 as DynamicBone_Ver02;
+        if (ReferenceEquals(body, null) || !MotionFrames.ContainsKey(body)) return true;
+        __result = false; // allow Soma's SkipUpdateParticles prefix to run
+        return false;
+    }
+
+    [HarmonyPatch(typeof(DynamicBone_Ver02), "UpdateParticles2")]
+    private static class CaptureNativePose
+    {
+        private static void Postfix(DynamicBone_Ver02 __instance, List<DynamicBone_Ver02.Particle> ___Particles)
+        {
+            NativeMotionFrame frame;
+            if (MotionFrames.TryGetValue(__instance, out frame)) frame.Capture(___Particles);
+        }
+    }
+
+    [HarmonyPatch(typeof(DynamicBone_Ver02), "ApplyParticlesToTransforms")]
+    private static class DisplayNativePose
+    {
+        private static void Prefix(DynamicBone_Ver02 __instance, List<DynamicBone_Ver02.Particle> ___Particles,
+            float ___UpdateTime, out NativeMotionFrame __state)
+        {
+            if (MotionFrames.TryGetValue(__instance, out __state))
+                __state.Present(___Particles, ___UpdateTime * __instance.UpdateRate);
+        }
+
+        private static void Finalizer(NativeMotionFrame __state)
+        {
+            if (__state != null) __state.RestoreSimulation();
+        }
+    }
+
+    [HarmonyPatch(typeof(DynamicBone_Ver02), "ResetParticlesPosition")]
+    private static class ClearNativePose
+    {
+        private static void Postfix(DynamicBone_Ver02 __instance)
+        {
+            NativeMotionFrame frame;
+            if (MotionFrames.TryGetValue(__instance, out frame)) frame.ClearPose();
+        }
+    }
+
     // Native collisions, shape limits and transform writes stay in DynamicBone.
     // It normally applies the whole root delta to the first tick and zeroes it for
     // all catch-up ticks. Express each tick's particle history relative to the
@@ -192,6 +284,8 @@ internal sealed class NativeDynamicBoneBridge
     [HarmonyPatch(typeof(DynamicBone_Ver02), "UpdateDynamicBones")]
     private static class SampleNativeFrame
     {
+        [HarmonyPriority(Priority.First)]
+        [HarmonyBefore("codex.koikatu.mmddynamicbonestabilizer")]
         private static void Prefix(DynamicBone_Ver02 __instance, float __0,
             float ___UpdateTime, Vector3 ___ObjectPrevPosition)
         {
@@ -207,12 +301,6 @@ internal sealed class NativeDynamicBoneBridge
         private static void Prefix(DynamicBone_Ver02 __instance,
             List<DynamicBone_Ver02.Particle> ___Particles, ref Vector3 ___ObjectMove)
         {
-            Apply(__instance, ___Particles, ref ___ObjectMove);
-        }
-
-        internal static void Apply(DynamicBone_Ver02 __instance, List<DynamicBone_Ver02.Particle> ___Particles,
-            ref Vector3 ___ObjectMove)
-        {
             NativeMotionFrame frame;
             if (MotionFrames.TryGetValue(__instance, out frame) && frame.Remaining > 0)
                 frame.Step(___Particles, ref ___ObjectMove);
@@ -222,34 +310,54 @@ internal sealed class NativeDynamicBoneBridge
     [HarmonyPatch(typeof(DynamicBone_Ver02), "SkipUpdateParticles")]
     private static class SampleSkippedNativeStep
     {
-        private static void Prefix(DynamicBone_Ver02 __instance,
+        // Own partial steps too. Other plugins may completely suppress the
+        // game's skip routine, losing half the root motion at 120 Hz.
+        [HarmonyPriority(Priority.First + 100)]
+        private static bool Prefix(DynamicBone_Ver02 __instance,
             List<DynamicBone_Ver02.Particle> ___Particles, ref Vector3 ___ObjectMove)
         {
-            SampleNativeStep.Apply(__instance, ___Particles, ref ___ObjectMove);
+            NativeMotionFrame frame;
+            if (!MotionFrames.TryGetValue(__instance, out frame) ||
+                ___Particles == null || ___Particles.Count < 2 ||
+                ___Particles[0] == null || ___Particles[0].Transform == null) return true;
+            return !frame.CarryBetweenTicks(___Particles, ___ObjectMove, ___Particles[0].Transform.position);
         }
     }
 
     private sealed class TargetSnapshot
     {
         private readonly DynamicBone_Ver02 _target;
+        internal DynamicBone_Ver02 Target => _target;
         private readonly bool _enabled;
+        private readonly int _pattern;
+        private readonly Vector3 _patternGravity;
+        private readonly DynamicBone_Ver02.BonePtn _first;
+        private readonly List<BoneState> _patternStates = new List<BoneState>();
         private readonly int _loopLimit;
         private readonly float _updateRate;
         private readonly Vector3 _gravity;
         private readonly List<BoneState> _parameters = new List<BoneState>();
         private readonly List<ParticleState> _particles = new List<ParticleState>();
 
-        public TargetSnapshot(DynamicBone_Ver02 target, FieldInfo particlesField)
+        public TargetSnapshot(DynamicBone_Ver02 target, FieldInfo particlesField, bool breast)
         {
             _target = target;
             _enabled = target.enabled;
             _loopLimit = target.HeavyLoopMaxCount;
             _updateRate = target.UpdateRate;
             _gravity = target.Gravity;
+            _pattern = target.PtnNo;
             if (target.Patterns != null && target.Patterns.Count > 0)
             {
-                foreach (DynamicBone_Ver02.BoneParameter parameter in target.Patterns[0].Params)
-                    _parameters.Add(new BoneState(parameter));
+                _first = target.Patterns[0];
+                _patternGravity = _first.Gravity;
+                if (breast)
+                {
+                    foreach (var parameter in _first.Params)
+                        _parameters.Add(new BoneState(parameter));
+                    foreach (var state in _first.ParticlePtns)
+                        _patternStates.Add(new BoneState(state));
+                }
             }
             var particles = particlesField == null ? null :
                 particlesField.GetValue(target) as List<DynamicBone_Ver02.Particle>;
@@ -267,17 +375,23 @@ internal sealed class NativeDynamicBoneBridge
                 return;
             _target.HeavyLoopMaxCount = _loopLimit;
             _target.UpdateRate = _updateRate;
-            _target.setGravity(0, _gravity, true);
-            if (_target.Patterns != null && _target.Patterns.Count > 0)
+            if (_first != null && _target.Patterns != null && _target.Patterns.Count > 0 &&
+                ReferenceEquals(_target.Patterns[0], _first))
             {
-                foreach (DynamicBone_Ver02.BoneParameter parameter in _target.Patterns[0].Params)
+                _target.setGravity(0, _patternGravity, false);
+                foreach (var parameter in _first.Params)
                 {
                     BoneState state = _parameters.Find(x => x.Name == parameter.Name);
-                    if (state != null)
-                        state.Apply(parameter);
+                    if (state != null) state.Apply(parameter);
                 }
-                _target.setPtn(0, true);
+                // ResetPosition reads ParticlePtns, not Params. The two tables
+                // can legitimately differ, so restore them independently.
+                for (int i = 0; i < _patternStates.Count && i < _first.ParticlePtns.Count; ++i)
+                    _patternStates[i].Apply(_first.ParticlePtns[i]);
+                if (_patternStates.Count != 0 && _pattern >= 0 && _pattern < _target.Patterns.Count)
+                    _target.setPtn(_pattern, true);
             }
+            _target.Gravity = _gravity;
             var particles = ParticlesField == null ? null :
                 ParticlesField.GetValue(_target) as List<DynamicBone_Ver02.Particle>;
             if (particles != null)
@@ -291,7 +405,8 @@ internal sealed class NativeDynamicBoneBridge
                         state.Apply(particle);
                 }
             }
-            _target.enabled = _enabled;
+            // Soma only ever turns a target on. Do not undo an external disable.
+            if (!_enabled && _target.enabled) _target.enabled = false;
         }
     }
 
@@ -312,6 +427,24 @@ internal sealed class NativeDynamicBoneBridge
             _elasticity = value.Elasticity;
             _stiffness = value.Stiffness;
             _inert = value.Inert;
+        }
+
+        public BoneState(DynamicBone_Ver02.ParticlePtn value)
+        {
+            _rotation = value.IsRotationCalc;
+            _damping = value.Damping;
+            _elasticity = value.Elasticity;
+            _stiffness = value.Stiffness;
+            _inert = value.Inert;
+        }
+
+        public void Apply(DynamicBone_Ver02.ParticlePtn value)
+        {
+            value.IsRotationCalc = _rotation;
+            value.Damping = _damping;
+            value.Elasticity = _elasticity;
+            value.Stiffness = _stiffness;
+            value.Inert = _inert;
         }
 
         public void Apply(DynamicBone_Ver02.BoneParameter value)

@@ -22,6 +22,8 @@ internal static class ControllerDefaultsTests
         run("isolated male load still remembers edited tuning", IsolatedTuningRemembered);
         run("v5 XML and card preserve advanced values across outfit slots", PresetRoundTrip);
         run("v4 XML restores mapped controls and locale decimals", LegacyPreset);
+        run("native refresh coalesces with full apply", NativeRefreshCoalescing);
+        run("legacy fields survive save and do not override body defaults", LegacyFields);
     }
 
     private static void Reset()
@@ -63,6 +65,58 @@ internal static class ControllerDefaultsTests
             controller.TestCardData = data;
         }
         return controller;
+    }
+
+    private static void NativeRefreshCoalescing()
+    {
+        Reset();
+        var character = Create(1);
+        character.ReloadForTest(false);
+        for (int i=0; i<35; ++i) character.UpdateTick();
+        int calls = NativeDynamicBoneBridge.ApplyCalls;
+        character.ClearDeformation();
+        character.RequestNativeReapply(2);
+        character.UpdateTick();
+        Assert(NativeDynamicBoneBridge.ApplyCalls == calls, "delayed apply executed early");
+        character.UpdateTick();
+        Assert(NativeDynamicBoneBridge.ApplyCalls == calls+2, "full and native timers committed the body twice");
+        character.RequestNativeReapply(1);
+        character.UpdateTick();
+        Assert(NativeDynamicBoneBridge.ApplyCalls == calls+4, "independent native refresh lost");
+    }
+
+    private static void LegacyFields()
+    {
+        Reset();
+        ThighPhysicsControllerPlugin.RememberPerCharacter.Value = false;
+        ThighPhysicsControllerPlugin.ApplyDefaultsToAllCharacters.Value = false;
+        ThighPhysicsControllerPlugin.DefaultThighEnabled.Value = false;
+        var character = Create(1, false);
+        var card = new PluginData();
+        card.data["surface_enabled"] = true;
+        card.data["surface_members"] = 3;
+        card.data["surface_strength"] = 0.35f;
+        card.data["bp_dynamic_by_clothing"] = false;
+        character.TestCardData = card;
+        character.ReloadForTest(false);
+        Assert(!character.Params.Enabled, "legacy-only card bypassed the configured body defaults");
+        character.Params.Chain.Weight = 1.23f;
+        character.SaveForTest();
+        var saved = character.TestCardData.data;
+        Assert((bool)saved["surface_enabled"] && (int)saved["surface_members"] == 3 &&
+            (float)saved["surface_strength"] == 0.35f && !(bool)saved["bp_dynamic_by_clothing"],
+            "saving body settings modified unrelated card data");
+        var copy = Create(1, false);
+        copy.TestCardData = character.TestCardData;
+        copy.ReloadForTest(false);
+        Assert(copy.Params.Chain.Weight == 1.23f, "mixed card dropped body settings");
+
+        var clean = Create(1, false);
+        clean.ReloadForTest(false);
+        clean.SaveForTest();
+        foreach (string key in clean.TestCardData.data.Keys)
+            Assert(!key.StartsWith("surface_", StringComparison.Ordinal) && key != "bp_dynamic_by_clothing",
+                "new card gained a legacy field: " + key);
     }
 
     private static void AllOff(ThighController controller)

@@ -10,6 +10,21 @@ namespace ThighPhysicsController;
 /// </summary>
 internal static class FleshChainSolver
 {
+    // Quadratic B-spline through three completed offsets. Both position and
+    // velocity join continuously at a tick, without predicting past the samples.
+    internal static Vector3 InterpolateThigh(ChainParticle p, float alpha, Quaternion toBody,
+        Vector3 gain, float limit)
+    {
+        // Limit the samples first. Clipping the final curve would reintroduce a
+        // corner precisely where the tissue turns around at its travel limit.
+        Vector3 a = Vector3.ClampMagnitude(Vector3.Scale(toBody * p.ThighHistory, gain), limit);
+        Vector3 b = Vector3.ClampMagnitude(Vector3.Scale(toBody * p.PreviousOutput, gain), limit);
+        Vector3 c = Vector3.ClampMagnitude(Vector3.Scale(toBody * p.Output, gain), limit);
+        float prev = 0.5f * (1f - alpha) * (1f - alpha);
+        float next = 0.5f * alpha * alpha;
+        return a * prev + b * (1f - prev - next) + c * next;
+    }
+
     public static float NormalizeTimeStep(float dt)
     {
         return FleshValue.Clamp(dt, 1f / 240f, 0.05f, 1f / 60f);

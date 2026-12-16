@@ -4,11 +4,13 @@
     <TargetFramework>net8.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
+    <DefineConstants>$(DefineConstants);SOMA_KK</DefineConstants>
     <SomaSourceRoot Condition="'$(SomaSourceRoot)' == ''">../../src/ThighPhysicsController</SomaSourceRoot>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="$(SomaSourceRoot)/Interop/StudioOrder.cs" Link="Source/StudioOrder.cs" />
     <Compile Include="$(SomaSourceRoot)/*.cs"
-      Exclude="$(SomaSourceRoot)/ThighPhysicsControllerPlugin.cs;$(SomaSourceRoot)/NativeDynamicBoneBridge.cs;$(SomaSourceRoot)/WindowsFileDialog.cs;$(SomaSourceRoot)/TimelineConstraintBridge.cs;$(SomaSourceRoot)/HSceneBridge.cs"
+      Exclude="$(SomaSourceRoot)/ThighPhysicsControllerPlugin.cs;$(SomaSourceRoot)/SomaPanelTheme.cs;$(SomaSourceRoot)/NativeDynamicBoneBridge.cs;$(SomaSourceRoot)/WindowsFileDialog.cs;$(SomaSourceRoot)/TimelineConstraintBridge.cs;$(SomaSourceRoot)/HSceneBridge.cs"
       Link="Source/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

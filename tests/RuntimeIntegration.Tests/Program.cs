@@ -10,12 +10,39 @@ internal static partial class Program
 
     private static int Main()
     {
+        Run("panel scales with resolution and keeps the full header visible", () => {
+            if (SomaPanelScale.Resolve(3840, 2160, 0) != 200 ||
+                SomaPanelScale.Resolve(2560, 1440, 0) != 133 ||
+                SomaPanelScale.Resolve(3440, 1440, 0) != 133 ||
+                SomaPanelScale.Resolve(1920, 1080, 0) != 100 ||
+                SomaPanelScale.Resolve(3840, 2160, 175) != 175 ||
+                SomaPanelScale.Resolve(3840, 2160, 900) != 300 ||
+                SomaPanelScale.Step(133, 1, 300) != 150 ||
+                SomaPanelScale.Step(150, -1, 300) != 125 ||
+                SomaPanelScale.LegacySize(1079, 600, 200) != 600 ||
+                SomaPanelScale.LegacySize(0, 410, 200) != 0)
+                throw new Exception("incorrect panel geometry");
+            foreach (int width in new[] { 800, 1024, 1280, 1920, 2160, 3840 })
+                foreach (int height in new[] { 480, 768, 1080, 1440, 2160, 3840 })
+                    foreach (int requested in new[] { -1, 0, 125, 200, 300 }) {
+                        int percent = SomaPanelScale.Resolve(width, height, requested);
+                        if (percent < 100 || percent * SomaPanelScale.MinWidth > width * 100 ||
+                            percent * SomaPanelScale.MinHeight > height * 100)
+                            throw new Exception("scale exceeds display");
+                    }
+        });
         Run("missing skeleton stops repeated discovery", MissingSkeleton);
         Run("BP-owned Spring bone survives solver and clear", () => ExternalOwner(false));
         Run("BP-owned Chain bone survives solver and clear", () => ExternalOwner(true));
         Run("ordinary Spring physics remains active", () => NormalPhysics(false));
         Run("ordinary Chain physics remains active", () => NormalPhysics(true));
         Run("resets reuse the skeleton index", CachedResets);
+        Run("Spring aims from the live flexed leg, not the straight leg", FlexedSpring);
+        Run("Repeated resets and solver handoff never absorb gravity", ResetLayer);
+        Run("Leg clear preserves current pose and sub-degree external writes", PreserveLegPose);
+        Run("End-frame ABMX capture releases only the requested leg bone", EndFrameLegBaseline);
+        Run("Deep knee flexion bounds axial travel and leaves transverse motion at both scales", LegFlexionEnvelope);
+        Run("Moving shape refresh never latches an intermediate scale", MovingShape);
         Run("delayed skeleton can recover on explicit reset", DelayedSkeleton);
         Run("inactive skeleton retries remain bounded and recover", InactiveSkeleton);
         Run("BP protection leaves the other side active", OtherSide);
@@ -24,6 +51,7 @@ internal static partial class Program
         Run("declared exclusions preserve normal thigh physics", ExcludedSubtree);
         Run("Spring drift watchdog has no managed allocation loop", DriftAllocations);
         ControllerDefaultsTests.Run(Run);
+        StudioCardTests.Run(Run);
         RegisterMotionTests();
         Console.WriteLine(_failures == 0 ? "PASS RuntimeIntegration.Tests" : "FAIL RuntimeIntegration.Tests (" + _failures + " cases)");
         return _failures == 0 ? 0 : 1;

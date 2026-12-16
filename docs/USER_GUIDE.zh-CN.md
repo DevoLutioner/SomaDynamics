@@ -1,4 +1,4 @@
-# Soma Dynamics 1.0 完整使用教程
+# Soma Dynamics 2.3.0.19 使用教程
 
 本文适用于 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）的 BepInEx 5 环境，
 以及 CharaStudio 中使用 MMD Director 的场景。安装包须与游戏匹配。
@@ -73,19 +73,27 @@ DLL。如果这些文件已经是 `.disabled`，无需继续处理。
 
 ## 4. 安装方法
 
+### 从旧版升级
+
+只需覆盖对应游戏的 Soma DLL，原有配置、人物卡和个人 XML 预设可以保留。使用过带 SoftFlesh（SF）的集成版时，请留意以下变化。
+
+- 「接触与服装」和「原版工具」已移除。Soma 不再处理身体或面部的表面接触、衣物跟随和 SF 时间轴轨道。
+- Soma 角色卡内已有的接触字段会保留，调整物理和使用同卡联动不会复制这些字段。依赖旧版接触效果的场景建议保留原件，另存副本。
+- 此包只包含 Soma。独立安装的其他插件和对应配置请按需保留。
+
 ### 先选择匹配游戏的安装包
 
-| 游戏 | Soma Dynamics 2.0.2 安装包 | 依赖 |
+| 游戏 | Soma Dynamics 2.3.0.19 安装包 | 依赖 |
 | --- | --- | --- |
-| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.0.2.0.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
-| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.0.2.0.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
+| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.3.0.19.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
+| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.3.0.19.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
 
 两版的 DLL 都叫 `ThighPhysicsController.dll`，沿用同一插件 GUID 与卡片扩展数据格式。
 请按 ZIP 文件名选择；将 KK 的 ZIP 或 DLL 改名为 KKS 不能使其在 KKS 加载。
 
 ### 安装 Soma Dynamics
 
-1. 从本地构建的 `packaging` 目录选择对应游戏版本的 ZIP。
+1. 从 [发布页](https://github.com/DevoLutioner/SomaDynamics/releases/tag/v2.3.0.19) 下载对应游戏的 ZIP。
 2. 打开压缩包，确认最外层直接包含 `BepInEx` 文件夹。
 3. 将 `BepInEx` 合并到对应游戏根目录，也就是包含 `Koikatu.exe` 或
    `KoikatsuSunshine.exe` 以及 `CharaStudio.exe` 的目录。
@@ -109,16 +117,26 @@ Soma Dynamics。
 ## 5. 第一次启动
 
 1. 启动游戏或 CharaStudio，并加载一个角色。
-2. 按 `Insert` 打开 Soma Dynamics。按住右下角「拖动缩放」可调宽高，拖标题栏可移动面板。松手后会保存尺寸，切换页面或重启游戏后继续沿用。
+2. 按 `Insert` 打开 Soma Dynamics。按住右下角「调整大小」可调宽高，拖标题栏可移动面板。松手后会保存尺寸，切换页面或重启游戏后继续沿用。
 3. 在「常用调节」直接点击「中 · 律动」，再点要微调的部位。「高级调节」提供逐骨控制，「设置与文件」提供全身联调、默认值、Timeline 和 XML。
 4. 普通摆姿或日常动画可为大腿、手臂和腹部选择 `Spring`；MMD 舞蹈可按部位选择
    `Chain`。三个部位可以自由组合。
 5. 播放一次 MMD，观察头发和裙摆。MMD 稳定器无需打开界面。
 
+### 面板缩放与同卡联动
+
+面板会随窗口分辨率缩放，1080p 默认 100%，1440p 默认 133%，4K 默认 200%。标题栏的加减号可以手动调整，点击百分比返回自动模式。
+
+Studio 默认优先显示女性角色。点击当前角色名可切换人物。同卡副本默认只同步本次修改的身体物理参数，服装和姿势各自独立。需要分别调整时，先取消「同卡联动」。点击「统一数值」会一次性把当前角色五个部位的物理参数复制给所有同卡副本。调整后保存场景即可。
+
+在「大腿」页点击「校准腿部」可以重置双腿的物理偏移与惯性，保留当前动作和参数。「自动校准姿态（全局）」会在更换角色或动作时重置旧的物理状态。关闭后仍保留逐帧姿势跟随与屈膝保护。
+
+### 检查加载情况
+
 启动日志位于 `BepInEx/LogOutput.log`。正常加载时可搜索：
 
 ```text
-Loading [Soma Dynamics 2.0.2.0]
+Loading [Soma Dynamics 2.3.0.19]
 Loading [MMD DynamicBone Stabilizer 1.2.1]
 MMD DynamicBone stabilization active
 ```
@@ -133,7 +151,7 @@ MMD DynamicBone stabilization active
 | 中 · 律动 | 日常舞曲 | 胯部和大腿带动重心转移，腹部跟拍 |
 | 高 · 强拍 | 快速转身、重拍 | 加强臀部与大腿，压低小腿；裸身、内衣、上衣分别设定胸部响应 |
 
-三档保留当前部位开关、求解模式和手动轴向选择。高档胸部的动作响应在裸身、内衣、上衣下分别为 1.22、1.16、1.10。衣服模型和胸部蒙皮各有差异，贴身上衣可以在「胸部」单独下调响应。旧版自定义搭配仍可从 XML 载入。
+三档保留当前部位开关、求解模式和手动轴向选择。高档胸部的动作响应在裸身、内衣、上衣下分别为 1.62、1.55、1.48。衣服模型和胸部蒙皮各有差异，贴身上衣可以在「胸部」单独下调响应。旧版自定义搭配仍可从 XML 载入。
 
 预设不会锁定求解模式。选择中档后仍可把大腿改成 Chain、手臂改成 Spring，或使用任何
 其他组合。预设会同时准备 Spring 与 Chain 的对应参数，因此切换后不会回到另一套旧数值。
@@ -244,7 +262,7 @@ BepInEx/config/codex.koikatu.mmddynamicbonestabilizer.cfg
 ### KKS 提示脚本无法实例化
 
 若日志出现 `ThighPhysicsController.ThighPhysicsControllerPlugin could not be instantiated`
-或相近提示，先确认安装的是 `SomaDynamics_KKS_1.0.3.10.zip`。原 1.0.3.10 发行中的
+或相近提示，先确认安装的是 `SomaDynamics_KKS_2.3.0.19.zip`。原 1.0.3.10 发行中的
 `SomaDynamics_1.0.3.10.zip` 是 KK 构建，误装到 KKS 会触发此问题（Issue #15）。
 
 关闭 KKS 和 Studio，用 KKS 包覆盖同路径 DLL，并确认 `KKSAPI.dll` 与
@@ -259,8 +277,12 @@ MMD 旋转与方向轴拖动的输入不同，静态拖动不能完全代表舞�
 
 ### 大腿变形或塌陷
 
-先重新选择预设并点击该部位的 `恢复推荐基线`。高档已经为 Thigh02 提供独立安全值；若
+先点击「校准腿部」。如需重设参数，请点击「重设本部位」后再选择预设。高档已经为 Thigh02 提供独立安全值；若
 导入了旧 XML，请检查逐骨 Amp 是否覆盖了预设。
+
+### 换装后胸部没有动作响应
+
+在「胸部」确认参数接管已开启。动作响应为零时，点击「恢复本套中档响应」只恢复当前穿着状态，其他状态保留原值。
 
 ### 胸部碰撞后抖动
 

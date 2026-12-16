@@ -37,8 +37,8 @@ internal static class FleshStateReset
     {
         state.FrameBase = state.PreviousFrameBase = state.SimBase = state.Bone.position;
         state.Position = state.PrevPosition = state.SimBase;
-        state.FrameVelocity = state.PendingThighImpulse = Vector3.zero;
-        state.FrameDuration = 0f;
+        state.ThighTravel = state.PreviousThighTravel = state.ThighHistory = Vector3.zero;
+        state.HasThighTravel = false;
         state.Output = state.PreviousOutput = state.FilterInput = Vector3.zero;
         state.PreviousDt = 1f / 60f;
         state.LastAppliedLocal = Vector3.zero;
@@ -57,8 +57,8 @@ internal static class FleshStateReset
             : parent.TransformPoint(state.BaseLocal);
         state.FrameBase = state.PreviousFrameBase = state.SimBase = worldBase;
         state.Position = state.PrevPosition = worldBase;
-        state.FrameVelocity = state.PendingThighImpulse = Vector3.zero;
-        state.FrameDuration = 0f;
+        state.ThighTravel = state.PreviousThighTravel = state.ThighHistory = Vector3.zero;
+        state.HasThighTravel = false;
         state.Output = state.PreviousOutput = state.FilterInput = Vector3.zero;
         state.PreviousDt = 1f / 60f;
         state.LastAppliedLocal = Vector3.zero;

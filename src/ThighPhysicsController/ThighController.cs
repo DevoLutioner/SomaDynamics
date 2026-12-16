@@ -10,7 +10,7 @@ using UnityEngine;
 
 namespace ThighPhysicsController;
 
-public sealed class ThighController : CharaCustomFunctionController
+public sealed partial class ThighController : CharaCustomFunctionController
 {
     public ThighParams Params = ThighParams.CreateDefault();
 
@@ -35,6 +35,21 @@ public sealed class ThighController : CharaCustomFunctionController
     private bool _paramsLoaded;
 
     private NativeDynamicBoneBridge _nativeBody;
+
+    private PluginData _stagedCard;
+
+    // Old cards may contain only accessory settings. Keep these keys opaque
+    // when saving, and allow the default body preset on such cards.
+    private const string BpClothingSettingKey = "bp_dynamic_by_clothing";
+
+    private static bool HasBodySettings(PluginData data)
+    {
+        if (data?.data == null) return false;
+        foreach (var key in data.data.Keys)
+            if (!key.StartsWith("surface_", StringComparison.Ordinal) && key != BpClothingSettingKey)
+                return true;
+        return false;
+    }
 
     public ThighParams GetParams(FleshPartId part)
     {
@@ -148,13 +163,14 @@ public sealed class ThighController : CharaCustomFunctionController
     }
 
     /// <summary>
-    /// Stable per-character identity used by the session memory and same-name sync:
+    /// Studio uses a card signature. The original session identity elsewhere uses
     /// fullname + sex + personality. Falls back to the scene object name.
     /// </summary>
     public string IdentityKey
     {
         get
         {
+            if (_studioCard != null) return _studioCard;
             if (ChaControl == null)
             {
                 return "";
@@ -202,6 +218,15 @@ public sealed class ThighController : CharaCustomFunctionController
 
     protected override void OnReload(GameMode currentGameMode, bool maintainState)
     {
+        if (!maintainState || _studioCard == null)
+        {
+            _studioCard = currentGameMode == GameMode.Studio && ChaControl != null
+                ? SomaCardSelection.Fingerprint(((ChaInfo)ChaControl).chaFile) : null;
+            var sceneData = _studioCard != null ? GetExtendedData()?.data : null;
+            _sceneBodyEdited = sceneData != null && sceneData.TryGetValue(SceneEditKey, out var edited) &&
+                FleshValue.ConvertBoolean(edited, false);
+        }
+        if (!maintainState) _stagedCard = null;
         if (ThighPhysicsControllerPlugin.AutoApply.Value)
         {
             // Character, coordinate and body reloads can replace the skeleton while
@@ -237,11 +262,9 @@ public sealed class ThighController : CharaCustomFunctionController
         {
             data.data = new Dictionary<string, object>();
         }
-        Params.WriteData(data);
-        ThighParams.WritePart(data.data, "arm_", ArmParams);
-        ThighParams.WritePart(data.data, "belly_", BellyParams);
-        NativeBustProfile.Write(data.data, "breast_", BreastProfile);
-        NativeBodyParams.WritePart(data.data, "butt_", ButtParams);
+        WriteBodyValues(data.data);
+        if (_sceneBodyEdited && currentGameMode == GameMode.Studio) data.data[SceneEditKey] = true;
+        else data.data.Remove(SceneEditKey);
         SetExtendedData(data);
     }
 
@@ -251,6 +274,8 @@ public sealed class ThighController : CharaCustomFunctionController
         if (_nativeBody != null)
             _nativeBody.RestoreAll();
         ThighPhysicsControllerPlugin.Controllers.Remove(this);
+        if (!string.IsNullOrEmpty(_studioCard) && SomaCardSelection.Count(ThighPhysicsControllerPlugin.Controllers, this) == 1)
+            ThighPhysicsControllerPlugin.MemoryProfiles.Remove(_studioCard);
         base.OnDestroy();
     }
 
@@ -270,20 +295,20 @@ public sealed class ThighController : CharaCustomFunctionController
         bool maleDefaultOff = IsMale && ThighPhysicsControllerPlugin.DisableMaleByDefault.Value;
         FleshProfile profile = null;
         bool hadCardData = true;
-        if (useMemory && ThighPhysicsControllerPlugin.MemoryProfiles.TryGetValue(key, out profile))
+        if (useMemory && !_sceneBodyEdited && ThighPhysicsControllerPlugin.MemoryProfiles.TryGetValue(key, out profile))
         {
             // Loading another male must not turn off a namesake that the user
             // explicitly enabled. Keep remembered tuning, isolate load defaults.
-            Params = maleDefaultOff ? profile.Thigh.Clone() : profile.Thigh;
-            ArmParams = maleDefaultOff ? profile.Arm.Clone() : profile.Arm;
-            BellyParams = maleDefaultOff ? profile.Belly.Clone() : profile.Belly;
-            BreastProfile = maleDefaultOff ? profile.Breast.Clone() : profile.Breast;
-            ButtParams = maleDefaultOff ? profile.Butt.Clone() : profile.Butt;
+            Params = (maleDefaultOff || _studioCard != null) ? profile.Thigh.Clone() : profile.Thigh;
+            ArmParams = (maleDefaultOff || _studioCard != null) ? profile.Arm.Clone() : profile.Arm;
+            BellyParams = (maleDefaultOff || _studioCard != null) ? profile.Belly.Clone() : profile.Belly;
+            BreastProfile = (maleDefaultOff || _studioCard != null) ? profile.Breast.Clone() : profile.Breast;
+            ButtParams = (maleDefaultOff || _studioCard != null) ? profile.Butt.Clone() : profile.Butt;
         }
         else
         {
             PluginData extended = GetExtendedData();
-            hadCardData = extended != null && extended.data != null && extended.data.Count > 0;
+            hadCardData = HasBodySettings(extended);
             Params = ThighParams.CreateDefault();
             if (hadCardData)
             {
@@ -322,7 +347,7 @@ public sealed class ThighController : CharaCustomFunctionController
                 };
             }
         }
-        if (ThighPhysicsControllerPlugin.ForceEnable.Value)
+        if (!_sceneBodyEdited && ThighPhysicsControllerPlugin.ForceEnable.Value)
         {
             Params.Enabled = true;
             ArmParams.Enabled = true;
@@ -331,8 +356,8 @@ public sealed class ThighController : CharaCustomFunctionController
             ButtParams.Enabled = true;
         }
         // 默认开关必须在 ForceEnable 之后执行,否则全局关闭的部位会被强制重新打开。
-        ApplyDefaultPartEnables(hadCardData);
-        if (maleDefaultOff && useMemory)
+        if (!_sceneBodyEdited) ApplyDefaultPartEnables(hadCardData);
+        if ((maleDefaultOff || _studioCard != null) && useMemory)
         {
             // The new snapshot becomes this identity's remembered tuning while
             // already loaded namesakes keep their independent enable choices.
@@ -345,7 +370,7 @@ public sealed class ThighController : CharaCustomFunctionController
                 Butt = ButtParams,
             };
         }
-        if (maleDefaultOff)
+        if (maleDefaultOff && !_sceneBodyEdited)
             ThighPhysicsControllerPlugin.LogRuntime("SOMA_MALE_DEFAULT action=load disabled=true");
         _paramsLoaded = true;
     }
@@ -603,19 +628,33 @@ public sealed class ThighController : CharaCustomFunctionController
 
     internal void UpdateTick()
     {
-        if (_pendingNativeApplyFrames > 0)
+        bool nativeDue = _pendingNativeApplyFrames > 0 && --_pendingNativeApplyFrames == 0;
+        bool allDue = _pendingApplyFrames > 0 && --_pendingApplyFrames == 0;
+        if (!isActiveAndEnabled) return;
+        // A full apply already commits the native chains at the end.
+        if (allDue) Apply(resetPosition: false);
+        else if (nativeDue) ApplyNativeBody();
+    }
+
+    internal bool ReleaseLegForBaseline(Transform target)
+    {
+        for (int i = 0; i < _flesh.Count; i++)
         {
-            _pendingNativeApplyFrames--;
-            if (_pendingNativeApplyFrames == 0 && isActiveAndEnabled)
-                ApplyNativeBody();
+            var jiggle = _flesh[i];
+            if (jiggle && jiggle.PartId == FleshPartId.Thigh && jiggle.ReleaseForBaseline(target))
+                return true;
         }
-        if (_pendingApplyFrames > 0)
+        return false;
+    }
+
+    internal void CalibrateLegPose()
+    {
+        if (!isActiveAndEnabled) return;
+        for (int i = 0; i < _flesh.Count; i++)
         {
-            _pendingApplyFrames--;
-            if (_pendingApplyFrames == 0 && isActiveAndEnabled)
-            {
-                Apply(resetPosition: false);
-            }
+            ThighFleshJiggle jiggle = _flesh[i];
+            if (jiggle != null && jiggle.PartId == FleshPartId.Thigh)
+                jiggle.PrepareForExternalPoseChange(2);
         }
     }
 
@@ -623,9 +662,8 @@ public sealed class ThighController : CharaCustomFunctionController
     {
         if (!isActiveAndEnabled)
             return;
-        // Chain mode yields until the incoming Animator/Timeline pose is visible,
-        // then captures that pose as its new rest frame. Spring keeps its established
-        // reset path because it does not exhibit the Timeline twist.
+        // Legs follow incoming locals in both solvers. Only the previous
+        // solver output is released while Studio applies the next pose.
         for (int i = 0; i < _flesh.Count; i++)
         {
             ThighFleshJiggle jiggle = _flesh[i];

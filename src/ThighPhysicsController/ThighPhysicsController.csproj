@@ -15,6 +15,7 @@
     <GameRoot Condition="'$(GameRoot)' == '' and '$(KOIKATU_BUILD_GAME_ROOT)' != ''">$(KOIKATU_BUILD_GAME_ROOT)</GameRoot>
     <GameRoot Condition="'$(GameRoot)' == ''">Z:\Koikatu</GameRoot>
     <ManagedDirectory>Koikatu_Data\Managed</ManagedDirectory>
+    <DefineConstants>$(DefineConstants);SOMA_KK</DefineConstants>
     <CharacterApi>KKAPI</CharacterApi>
     <ExtendedSave>ExtensibleSaveFormat</ExtendedSave>
     <ExtendedSaveDirectory>KK_BepisPlugins</ExtendedSaveDirectory>
@@ -24,6 +25,7 @@
     <GameRoot Condition="'$(GameRoot)' == '' and '$(KKS_BUILD_GAME_ROOT)' != ''">$(KKS_BUILD_GAME_ROOT)</GameRoot>
     <GameRoot Condition="'$(GameRoot)' == ''">H:\KKS\KKS</GameRoot>
     <ManagedDirectory>KoikatsuSunshine_Data\Managed</ManagedDirectory>
+    <DefineConstants>$(DefineConstants);SOMA_KKS</DefineConstants>
     <CharacterApi>KKSAPI</CharacterApi>
     <ExtendedSave>KKS_ExtensibleSaveFormat</ExtendedSave>
     <ExtendedSaveDirectory>KKS_BepisPlugins</ExtendedSaveDirectory>
@@ -56,7 +58,7 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup Condition="'$(Game)' == 'KKS'">
-    <!-- KKS uses Unity 2018's modular assemblies, unlike KK's UnityEngine.dll. -->
+    <!-- KKS uses modular Unity assemblies, unlike KK's UnityEngine.dll. -->
     <Reference Include="UnityEngine.CoreModule;UnityEngine.IMGUIModule;UnityEngine.TextRenderingModule;UnityEngine.UIModule;UnityEngine.PhysicsModule;UnityEngine.InputLegacyModule">
       <HintPath>$(GameRoot)\$(ManagedDirectory)\%(Identity).dll</HintPath>
       <Private>false</Private>
