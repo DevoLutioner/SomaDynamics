@@ -6,7 +6,7 @@
     [string]$Configuration = 'Release',
 
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
-    [string]$Version = '2.0.2.0',
+    [string]$Version = '2.3.0.19',
 
     [string]$GameRoot = '',
 
@@ -142,7 +142,11 @@ $presetFiles = @(Get-ChildItem -Path $sourcePresets -Filter '*.xml' -File -Error
 if ($presetFiles.Count -gt 0) {
     $presetFiles | Copy-Item -Destination $presetsDir
 }
-Copy-Item -LiteralPath $readme -Destination (Join-Path $staging 'README.zh-CN.md')
+# The ZIP ships the guide beside the README. Link historical reports to the tagged sources.
+$packageReadme = (Get-Content -LiteralPath $readme -Encoding utf8 -Raw).Replace(
+    '(docs/USER_GUIDE.zh-CN.md)', '(USER-GUIDE.zh-CN.md)').Replace(
+    '(docs/', "(https://github.com/DevoLutioner/SomaDynamics/blob/v$Version/docs/")
+Set-Content -LiteralPath (Join-Path $staging 'README.zh-CN.md') -Encoding utf8 -Value $packageReadme -NoNewline
 Copy-Item -LiteralPath $changelog -Destination (Join-Path $staging 'CHANGELOG.md')
 Copy-Item -LiteralPath $userGuide -Destination (Join-Path $staging 'USER-GUIDE.zh-CN.md')
 $packageManifest = @(
@@ -178,7 +182,7 @@ function Test-DllMarker {
 }
 
 $dllBytes = [IO.File]::ReadAllBytes((Join-Path $pluginDir 'ThighPhysicsController.dll'))
-foreach ($marker in @($Version, 'Soma Dynamics', 'Global controls',
+foreach ($marker in @($Version, 'Soma Dynamics', 'DrawWholeBodyPanel', 'SomaCardEdits', 'CalibrateLegPose', 'SomaGround',
         'NativeDynamicBoneBridge', 'BeginOverride', 'Low', 'Medium', 'High', 'MotionGain', 'EnsureXml',
         'RotCalc', 'Remember per-character settings', 'Auto fix spring drift', 'Breast', 'Butt',
         'FPC_NATIVE_GUARD', 'FPC_PRESET_APPLY', 'SOMA_POSE_REBASE', 'SOMA_SCENE_REBASE',
@@ -190,6 +194,13 @@ foreach ($marker in @($Version, 'Soma Dynamics', 'Global controls',
     }
 }
 
+foreach ($marker in @('SoftFlesh', 'SomaSurfaceContact', 'RenderSurfaceContact', 'SomaOriginalSolver',
+        'DrawSurfacePanel', 'SolveReceivers', 'SfTimeline', 'SomaSurfaceQuery', 'SomaBpClothingGate',
+        'SomaSurfaceMesh', 'PrepareContactDrawing', 'BuildProtectedGarment')) {
+    if (Test-DllMarker $dllBytes $marker) {
+        throw "Unexpected embedded contact code in Soma release: $marker"
+    }
+}
 Write-Host "Staged: $staging"
 
 if (-not $SkipArchive) {

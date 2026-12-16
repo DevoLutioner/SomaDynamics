@@ -345,12 +345,24 @@ internal static class NativeBodyTuning
             float loose = Mathf.Clamp01(Mathf.Max((value.Strength - 0.5f) * 2f,
                 (value.Softness - 0.75f) * 2f));
             // Keep support at the base while letting the tip rebound after a stop.
-            float dampingFloor = index == 0 ? 0.32f : index == 1 ? 0.22f : 0.14f;
+            float dampingFloor = index == 0 ? 0.32f : index == 1 ? 0.165f : 0.125f;
             float enhanced = Mathf.Clamp01(Mathf.Max(value.Strength, value.Softness) - 1f);
-            dampingFloor = Mathf.Lerp(dampingFloor, 0.32f, enhanced);
+            dampingFloor = Mathf.Lerp(dampingFloor, index == 0 ? 0.32f : index == 1 ? 0.19f : 0.135f, enhanced);
             float returnFloor = index == 0 ? 0.085f : 0.072f;
             result.Damping = Mathf.Lerp(result.Damping, Mathf.Max(result.Damping, dampingFloor), loose);
             result.Elasticity = Mathf.Lerp(result.Elasticity, Mathf.Max(result.Elasticity, returnFloor), loose);
+            if (index > 0)
+            {
+                float flow = Mathf.InverseLerp(0.30f, 0.68f, value.Softness) *
+                    Mathf.InverseLerp(0.25f, 0.60f, value.Strength);
+                result.Inert -= (index == 1 ? 0.015f : 0.105f) * flow;
+                if (index == 2)
+                {
+                    float neutral = 1f - Mathf.Clamp01(System.Math.Abs(value.Gravity) * 100000f);
+                    result.Elasticity *= 1f - 0.17f * flow * neutral;
+                }
+                result.Damping = Mathf.Max(result.Damping, (index == 1 ? 0.105f : 0.088f) * flow);
+            }
         }
         return result;
     }
@@ -388,6 +400,16 @@ internal static class NativeBodyTuning
     {
         motion = FleshValue.Clamp(motion, 0f, FleshParameterRanges.TargetMax, 0.5f);
         return motion <= 0.5f ? motion * 2f : 1f + (motion - 0.5f) * 0.85f;
+    }
+
+    // Keep the medium drive. Saturate the excess gently before large turns
+    // push the terminal joint to its travel limit. No change to the butt chain.
+    internal static float BustMotionDrive(float motion)
+    {
+        float drive = MotionDrive(motion);
+        const float threshold = 1f + (0.85f - 0.5f) * 0.85f;
+        float excess = drive - threshold;
+        return excess <= 0f ? drive : threshold + excess / (1f + 2.1f * excess);
     }
 
     internal static void ApplyStrengthTarget(ref float damping, ref float elasticity,
@@ -436,6 +458,11 @@ internal static class NativeBodyTuning
         NativeBodyParams value = NativeBodyParams.CreateDefault(part);
         ApplyFeelPreset(value, part, preset, 0);
         return value;
+    }
+
+    internal static float MediumBustResponse(int wear)
+    {
+        return 0.98f - 0.14f * (wear == 2 ? 1f : wear == 1 ? 0.5f : 0f);
     }
 
     internal static void ApplyFeelPreset(NativeBodyParams value, FleshPartId part, FleshFeelPreset preset, int wear)

@@ -43,6 +43,43 @@ internal static class Program
         bool sunshine = game == "KKS";
         Require(metadata.GetString(assembly.Name) == "ThighPhysicsController",
             "input is not the Soma Dynamics plugin assembly", failures);
+        foreach (string name in references.Keys)
+        {
+            Require(!name.Contains("SoftFlesh", StringComparison.OrdinalIgnoreCase) &&
+                !name.EndsWith("_StudioPropBP", StringComparison.Ordinal) &&
+                !name.EndsWith("_StudioAutoGround", StringComparison.Ordinal) &&
+                !name.EndsWith("_StudioCoordinator", StringComparison.Ordinal),
+                "unexpected direct plugin dependency: " + name, failures);
+        }
+
+        // KK_SomaGroundPressure 1.0.1 looks up this method by reflection.
+        // It must remain a standalone compatibility hook, with no camera subscriptions.
+        bool groundHook = false;
+        foreach (TypeDefinitionHandle handle in metadata.TypeDefinitions)
+        {
+            TypeDefinition type = metadata.GetTypeDefinition(handle);
+            if (metadata.GetString(type.Namespace) != "ThighPhysicsController" ||
+                metadata.GetString(type.Name) != "SomaSurfacePresentation") continue;
+            groundHook = true;
+            var methods = type.GetMethods().Select(h => metadata.GetMethodDefinition(h)).ToArray();
+            Require(type.GetFields().Count == 0 && methods.Length == 1 &&
+                metadata.GetString(methods[0].Name) == "End" && methods[0].GetParameters().Count == 1,
+                "unexpected state or methods in ground compatibility hook", failures);
+        }
+        Require(groundHook == !sunshine, "ground compatibility hook belongs only in KK", failures);
+        foreach (MemberReferenceHandle handle in metadata.MemberReferences)
+        {
+            MemberReference member = metadata.GetMemberReference(handle);
+            string name = metadata.GetString(member.Name);
+            // Some Unity versions expose these callbacks as delegate fields.
+            if (member.Parent.Kind != HandleKind.TypeReference ||
+                (name != "onPreCull" && name != "onPostRender" &&
+                 name != "add_onPreCull" && name != "add_onPostRender")) continue;
+            TypeReference owner = metadata.GetTypeReference((TypeReferenceHandle)member.Parent);
+            Require(metadata.GetString(owner.Namespace) != "UnityEngine" || metadata.GetString(owner.Name) != "Camera",
+                "unexpected camera subscription: " + name, failures);
+        }
+
         Require(references.ContainsKey(sunshine ? "KKSAPI" : "KKAPI"),
             "missing " + (sunshine ? "KKSAPI" : "KKAPI") + " dependency", failures);
         Require(!references.ContainsKey(sunshine ? "KKAPI" : "KKSAPI"),

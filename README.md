@@ -1,4 +1,4 @@
-# Soma Dynamics｜形体动力学控制器 v2.0.2
+# Soma Dynamics｜形体动力学控制器 v2.3.0.19
 
 Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）的统一形体
 物理控制器，分别提供匹配游戏的安装包，管理大腿、手臂、腹部、胸部和臀部。
@@ -9,9 +9,14 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 大腿、手臂和腹部现在以固定 60 Hz 积分。强度 0 清除这三个部位的摆动；动作响应 0 保留重力。胸臀继续使用游戏原生碰撞链，可在高级面板查看并接管实际骨骼系数。
 
-2.0.2 加强了小腹随 MMD 舞步的摆动。在「常用调节」选中「腹部」，用「摆动强度」调整整体幅度，用「动作响应」调整换重心时带出的摆幅。
+## 2.3.0.19 更新
 
-按 `Insert` 进入常用调节。拖动右下角「拖动缩放」可改变面板宽高，松手后会记住尺寸。三档舞蹈预设和五个部位位于首页，大腿页可直接调节小腿幅度。各档参数、低帧率结果和穿衣测试见 [MMD 实机验证](docs/MMD-VALIDATION.zh-CN.md)。
+- KK 和 KKS 均只安装 Soma。移除集成版的 SoftFlesh（SF）接触求解、衣物跟随、原版工具和相关 Timeline 轨道。旧卡中的接触字段保留，Soma 不再执行这些设置。独立插件请单独管理。
+- Studio 优先选择女性角色。载入同一张卡的多个副本时，默认联动本次改动的身体物理参数。取消「同卡联动」可单独调节，点击「统一数值」可一次同步五个部位。
+- 大腿链式回弹更平滑，屈膝时跟随当前姿势。点击「校准腿部」可清除双腿的物理偏移和速度，保留 IK、FK 和已调参数。
+- 胸部与臀部可以独立接管和恢复。换装后如果胸部动作响应为零，可单独恢复当前穿着状态的中档响应。
+
+按 `Insert` 打开面板。标题栏的加减号调整字号和控件大小，点击百分比恢复自动缩放。拖动右下角「调整大小」可以改变窗口宽高。首页提供三档舞蹈预设，大腿页可直接调节小腿幅度。历史测试数据见 [MMD 实机验证](docs/MMD-VALIDATION.zh-CN.md)。
 
 ## 1.0 至 1.0.3.10 修复总览
 
@@ -50,16 +55,14 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 ## 安装
 
-首次安装、BPC 迁移、MMD 配套、防冲突与故障排查请阅读：
+[使用教程](docs/USER_GUIDE.zh-CN.md) 介绍首次安装、BPC 迁移、MMD 配套和故障排查。
 
-[`docs/USER_GUIDE.zh-CN.md`](docs/USER_GUIDE.zh-CN.md)
-
-从 [Soma Dynamics 2.0.2 发布页](https://github.com/DevoLutioner/SomaDynamics/releases/tag/v2.0.2) 下载匹配游戏的安装包。
+从 [Soma Dynamics 2.3.0.19 发布页](https://github.com/DevoLutioner/SomaDynamics/releases/tag/v2.3.0.19) 下载匹配游戏的安装包。
 
 | 游戏 | 安装包 | 游戏内需要的依赖 |
 | --- | --- | --- |
-| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.0.2.0.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
-| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.0.2.0.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
+| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.3.0.19.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
+| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.3.0.19.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
 
 两版都需要 BepInEx 5，沿用同一插件 GUID 与卡片扩展数据格式。DLL 必须匹配游戏；
 把 KK 包或 DLL 改名为 KKS 不能转换版本。
@@ -84,7 +87,7 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 三项范围均为 `0–2`：`0–1` 是常用区，`1–2` 是受安全限幅保护的增强区。
 
-三档分别为「低 · 轻舞」「中 · 律动」「高 · 强拍」。三档都以胸臀和大腿表现舞蹈重心，小腿只保留较小的摆动。穿上上衣时，高档胸部的动作响应从裸身的 1.22 调为 1.10。已有卡片与 XML 仍可直接加载。
+三档分别为「低 · 轻舞」「中 · 律动」「高 · 强拍」。三档都以胸臀和大腿表现舞蹈重心，小腿只保留较小的摆动。穿上上衣时，高档胸部的动作响应从裸身的 1.62 调为 1.48。已有卡片与 XML 仍可直接加载。
 
 「常用调节」提供三档预设、五个部位和三个滑块。「高级调节」提供逐骨、轴向和求解系数。「设置与文件」提供全身联调、默认值、Timeline 及 XML。
 
@@ -95,7 +98,7 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
   在播放期间临时切换 Spring）；可设自定义快捷键一键翻转。
 - 胸部、臀部：`启用参数接管` 只决定是否由插件覆盖原生链参数；关闭后恢复游戏原值，
   不会关闭游戏本身的碰撞物理。
-- 基础页只显示三项目标参数和当前部位复位。
+- 常用调节页提供三项目标参数和当前部位的校准或复位。
 - 高级页显示求解器、逐骨和轴向参数。「设置与文件」中的「预设文件」提供 XML 导入和导出。
 
 ### 默认值与预设
@@ -118,7 +121,7 @@ MMD 播放时，「动作响应」控制动作带出的摆幅。胸臀维持当�
 
 ### 复位
 
-- `恢复推荐基线 Reset`：只重置当前部位。
+- `重设本部位`：只重置当前部位。
 - `恢复姿态 Restore pose`：清除当前物理形变，不改参数。
 - Studio/Timeline 换角色、换服装、切换或重播动作时只撤销 Soma 自身形变，并在新姿态
   连续稳定两帧后将其采纳为 Chain 基准，不会强制恢复角色卡初始姿势。
@@ -143,7 +146,7 @@ MMD 播放时，「动作响应」控制动作带出的摆幅。胸臀维持当�
 ## 胸部状态
 
 胸部按游戏实际状态保存：裸身、胸罩、上衣，以及 7 个坐标槽。高级页的
-`应用到全部胸部状态` 可将当前胸部参数复制到全部状态。臀部使用一套共享参数。
+`复制到全部胸部状态` 可将当前胸部参数复制到全部状态。臀部使用一套共享参数。
 
 推荐基线来源于原 BPC Auto Default 的 Bust / Hip Soft 参数，但界面和存档不再暴露
 BPC 开发术语。完成迁移后，不需要同时启用以下旧插件：
@@ -162,7 +165,7 @@ BPC 开发术语。完成迁移后，不需要同时启用以下旧插件：
 
 ## 兼容与数据版本
 
-- 插件版本：`2.0.2.0`
+- 插件版本：`2.3.0.19`
 - 卡片数据版本：`61`
 - XML 版本：`5`
 - GUID：`codex.koikatumanager.thighphysicscontroller`
@@ -185,17 +188,17 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Build-ThighPhysicsCo
 两版可分别通过 `-GameRoot` 或 `KOIKATU_BUILD_GAME_ROOT` / `KKS_BUILD_GAME_ROOT`
 指定游戏目录。源代码共用，构建输出与中间文件按 `KK` / `KKS` 隔离。
 
-正式构建会运行参数模型与运行时集成测试、胸臀实时应用安全契约、品牌/UI 字符串烟测；
-生成 DLL 后还会检查游戏 API、存档库及 Unity 类型引用，防止打包错误版本。
+正式构建会运行参数模型与运行时集成测试、胸臀实时应用安全契约、界面与版本检查。
+生成 DLL 后还会检查游戏 API、存档库、Unity 类型引用和已移除的接触代码，防止打包错误版本。
 即使传入 `-SkipTests`，程序集兼容性检查仍会执行。
 
 KK 产物：
 
-- `packaging\SomaDynamics_2.0.2.0\`
-- `packaging\SomaDynamics_2.0.2.0.zip`
-- `packaging\SomaDynamics_2.0.2.0.zip.sha256`
+- `packaging\SomaDynamics_2.3.0.19\`
+- `packaging\SomaDynamics_2.3.0.19.zip`
+- `packaging\SomaDynamics_2.3.0.19.zip.sha256`
 
-KKS 产物使用 `SomaDynamics_KKS_2.0.2.0` 前缀，具有相同的目录、ZIP 和 SHA-256 文件结构。
+KKS 产物使用 `SomaDynamics_KKS_2.3.0.19` 前缀，具有相同的目录、ZIP 和 SHA-256 文件结构。
 
 Issue #15 的失败对照、实际 KKS Unity 加载结果及验证范围见
 [`docs/ISSUE-15-VALIDATION.md`](docs/ISSUE-15-VALIDATION.md)。

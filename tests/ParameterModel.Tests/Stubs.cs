@@ -10,6 +10,18 @@ namespace ExtensibleSaveFormat
 
 namespace UnityEngine
 {
+    public struct Quaternion
+    {
+        public float x, y, z, w;
+
+        public static Vector3 operator *(Quaternion q, Vector3 v)
+        {
+            var a = System.Numerics.Vector3.Transform(new System.Numerics.Vector3(v.x, v.y, v.z),
+                new System.Numerics.Quaternion(q.x, q.y, q.z, q.w));
+            return new Vector3(a.X, a.Y, a.Z);
+        }
+    }
+
     public struct Vector3
     {
         public float x;
@@ -34,6 +46,11 @@ namespace UnityEngine
                 float length = magnitude;
                 return length > 0f ? this * (1f / length) : zero;
             }
+        }
+
+        public static Vector3 Scale(Vector3 a, Vector3 b)
+        {
+            return new Vector3(a.x * b.x, a.y * b.y, a.z * b.z);
         }
 
         public static Vector3 Lerp(Vector3 a, Vector3 b, float t) { return a + (b - a) * Mathf.Clamp01(t); }
@@ -117,6 +134,7 @@ namespace ThighPhysicsController
 {
     internal sealed class ChainParticle
     {
+        public UnityEngine.Vector3 ThighHistory, PreviousOutput, Output;
         public UnityEngine.Vector3 Position;
         public UnityEngine.Vector3 PrevPosition;
         public float PreviousDt;

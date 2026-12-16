@@ -8,16 +8,18 @@ using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using KKAPI.Chara;
+using KKAPI.Studio;
 using KKAPI.Studio.SaveLoad;
 using Studio;
 using UnityEngine;
+using static ThighPhysicsController.SomaPanelUnits;
 
 namespace ThighPhysicsController;
 
 [BepInDependency("marco.kkapi")]
-[BepInPlugin("codex.koikatumanager.thighphysicscontroller", "Soma Dynamics", "2.0.2.0")]
+[BepInPlugin("codex.koikatumanager.thighphysicscontroller", "Soma Dynamics", "2.3.0.19")]
 [DefaultExecutionOrder(-1000)]
-public class ThighPhysicsControllerPlugin : BaseUnityPlugin
+public partial class ThighPhysicsControllerPlugin : BaseUnityPlugin
 {
     internal static ConfigEntry<KeyboardShortcut> WindowKey;
     internal static ConfigEntry<bool> AutoApply;
@@ -37,6 +39,7 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
     internal static ConfigEntry<bool> DisableMaleByDefault;
     internal static ConfigEntry<bool> ApplyDefaultsToAllCharacters;
     internal static ConfigEntry<bool> DebugCollectMetrics;
+    internal static ConfigEntry<bool> DebugGlobalTiming;
     internal static ConfigEntry<bool> DebugLogFlesh;
     internal static ConfigEntry<bool> DebugDumpSkeleton;
     internal static ConfigEntry<string> PresetDirectory;
@@ -45,44 +48,34 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
     internal static readonly Dictionary<string, FleshProfile> MemoryProfiles =
         new Dictionary<string, FleshProfile>();
 
-    private const int DefaultPanelWidth = 570;
-    private const int MinPanelWidth = 450;
-    private const int MinPanelHeight = 275;
-    private ConfigEntry<int> _panelWidth, _panelHeight;
-    private Rect _windowRect = new Rect(20f, 20f, DefaultPanelWidth, 429f);
-    private Vector2 _resizeStartMouse, _resizeStartSize;
-    private int _resizeControl;
-    private GUIStyle _resizeGrip;
     private bool _showWindow;
     private static volatile bool _maleDefaultsApplyPending;
-    private int _selected = -1;
-    private int _selectedInstanceId = -1;
+    private readonly SomaCardSelection _selection = new SomaCardSelection();
+    private readonly SomaCardEdits _cardEdits = new SomaCardEdits();
+    private bool _linkCopies = true;
     private int _selectedPart;
     private int _presetIndex;
     private string[] _presetFiles = new string[0];
     private string _listedPresetDirectory;
     private float _nextPresetScan;
-    private string _presetName = "MyPreset.xml";
+    private string _presetName = "我的预设.xml";
     private bool _advancedMode;
     private int _page, _toolPage;
     private bool _characterMenu;
     private Vector2 _characterScroll;
-    private GUIStyle _heading, _nav, _activeNav, _slider, _thumb;
-    private Texture2D _trackBase, _trackFill;
-    private readonly List<Texture2D> _panelTextures = new List<Texture2D>();
+    private string _rowTip;
     private string _presetFeedback;
     private float _feedbackUntil;
     private readonly NativeBoneParams _nativePreview = new NativeBoneParams();
     private readonly ThighParams _softnessPreview = ThighParams.CreateDefault();
     private static readonly string[] PartNames = { "大腿", "手臂", "腹部", "胸部", "臀部" };
     private static readonly string[] Pages = { "常用调节", "高级调节", "设置与文件" };
-    private static readonly string[] ToolPages = { "全身联调", "默认值", "Timeline", "预设文件" };
-    private static readonly string[][] BoneLabels = { new[] { "thigh01", "thigh02", "thigh03", "leg02" },
-        new[] { "arm01", "arm02", "arm03" }, new[] { "waist01" } };
+    private static readonly string[] ToolPages = { "全身联调", "默认值", "时间轴", "预设文件" };
+    private static readonly string[][] BoneLabels = { new[] { "大腿上段", "大腿中段", "大腿下段", "小腿" },
+        new[] { "手臂上段", "手臂中段", "手臂下段" }, new[] { "腰腹" } };
     private static readonly string[] BreastBones = { "cf_j_bust01", "cf_j_bust02", "cf_j_bust03" };
     private static readonly string[] ButtBones = { "cf_d_siri01", "cf_j_siri_01" };
     private Vector2 _scroll = Vector2.zero;
-    private GUIStyle _windowStyle;
 
     private readonly Dictionary<string, string> _editBuffers = new Dictionary<string, string>();
     private readonly Dictionary<string, float> _lastValues = new Dictionary<string, float>();
@@ -104,10 +97,13 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
     private Harmony _harmony;
     private Harmony _inputHarmony;
     private bool _pushupBridgeInstalled;
+
     private void Awake()
     {
-        _panelWidth = Config.Bind("Panel", "Width", DefaultPanelWidth, "Panel width in pixels.");
-        _panelHeight = Config.Bind("Panel", "Height", 0, "Panel height in pixels. Zero fits the selected tab.");
+        _panelWidth = Config.Bind("Panel", "Width", SomaPanelScale.DefaultWidth, "Window width at the saved reference scale.");
+        _panelHeight = Config.Bind("Panel", "Height", 0, "Window height at the saved reference scale. Zero fits the selected tab.");
+        _panelScalePercent = Config.Bind("Panel", "ScalePercent", 0, "界面缩放百分比。0 随分辨率自动调整，手动范围 100 到 300。");
+        _sizeReferencePercent = Config.Bind("Panel", "SizeReferencePercent", 0, "Scale at which the stored window dimensions were measured. Zero imports legacy pixel sizes.");
         WindowKey = Config.Bind("General", "Window key",
             new KeyboardShortcut(KeyCode.Insert),
             "Toggle the flesh physics window.");
@@ -116,15 +112,14 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         ForceEnable = Config.Bind("General", "Force enable", true,
             "Re-enable flesh physics even when the card disabled it.");
         RememberPerCharacter = Config.Bind("General", "Remember per-character settings", true,
-            "Keep this session's flesh physics settings per character " +
-            "(name+sex+personality) and sync same-name characters in the scene.");
+            "Remember per-character tuning. Studio matches the card's appearance and parameter blocks, excluding outfits.");
         AutoFixSpringDrift = Config.Bind("General", "Auto fix spring drift", true,
             "Slowly ease spring-mode base drift back to the card pose so dancing " +
-            "does not progressively deform the thighs.");
+            "does not progressively deform non-leg parts. Legs follow the live pose.");
         AutoResetPoseOnStudioChange = Config.Bind("General",
             "Auto reset pose on Studio character or animation change", true,
             "Remove Soma's own deformation before Studio changes a character or animation, " +
-            "then adopt the settled Timeline/Animator pose as the Chain rest frame.");
+            "and clear leg inertia on abrupt joint direction changes. Leg protection stays active.");
         TimelinePlaybackSpringFallback = Config.Bind("General",
             "Timeline playback uses Spring fallback", false,
             "When enabled, Chain parts temporarily use the safer Spring solver only while " +
@@ -161,6 +156,8 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
             "and override card-saved enable states.");
         DebugCollectMetrics = Config.Bind("Debug", "Collect runtime metrics", false,
             "Log five-second FPC_METRIC windows with mean/RMS/peak offsets and safety reset counts.");
+        DebugGlobalTiming = Config.Bind("Debug", "Profile Studio LateUpdate", false,
+            "Instrument Studio and plugin LateUpdate methods for troubleshooting. Requires a Studio restart.");
         DebugLogFlesh = Config.Bind("Debug", "Log flesh physics", false,
             "Log flesh physics bone offsets every two seconds.");
         DebugDumpSkeleton = Config.Bind("Debug", "Dump skeleton bones", false,
@@ -199,9 +196,71 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         }
     }
 
+    // KKABMX can collect a baseline at end-of-frame, after the 30000-order
+    // leg solver. Its next IK reload would replay Soma's offset as an edit.
+    // Only withdraw the addressed bone's own layer. Do not touch modifiers,
+    // rig helper bones, or the per-frame ABMX Apply / Reset paths.
+    private void InstallLegBaselineBridge()
+    {
+        if (_harmony == null) return;
+        try
+        {
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                Type type = assembly.GetType("KKABMX.Core.BoneModifier", false)
+                         ?? assembly.GetType("KKSABMX.Core.BoneModifier", false);
+                if (type == null) continue;
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                FieldInfo target = type.GetField("_boneTransform", flags);
+                if (target == null || target.FieldType != typeof(Transform)) continue;
+                var prefix = new HarmonyMethod(typeof(ThighPhysicsControllerPlugin),
+                    nameof(BeforeLegBaseline)) { priority = Priority.First };
+                int patched = 0;
+                foreach (string name in new[] { "CollectBaseline", "CollectPartialBaseline" })
+                {
+                    MethodInfo method = type.GetMethod(name, flags, null, Type.EmptyTypes, null);
+                    if (method == null || method.ReturnType != typeof(void)) continue;
+                    _harmony.Patch(method, prefix: prefix);
+                    patched++;
+                }
+                Logger.LogInfo("Soma leg baseline hooks on " + assembly.GetName().Name + ": " + patched);
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning("Optional ABMX leg baseline hook unavailable: " + ex.Message);
+        }
+    }
+
+    // Harmony field injection: three prefix underscores + "_boneTransform".
+    private static void BeforeLegBaseline(Transform ____boneTransform)
+    {
+        if (ReferenceEquals(____boneTransform, null)) return;
+        for (int i = 0; i < Controllers.Count; i++)
+        {
+            var controller = Controllers[i];
+            if (controller && controller.ReleaseLegForBaseline(____boneTransform)) return;
+        }
+    }
+
     private void Start()
     {
+        StudioOrder.Connect();
         InstallPushupCompatibilityBridge();
+        InstallLegBaselineBridge();
+        if (_harmony != null)
+        {
+            try
+            {
+                if (NativeDynamicBoneBridge.InstallNativePriority(_harmony))
+                    Logger.LogInfo("Soma native body priority enabled. MMD smoothing yields on managed chains.");
+            }
+            catch (Exception ex)
+            {
+                Logger.LogWarning("Optional MMD priority bridge unavailable: " + ex.Message);
+            }
+        }
     }
 
     private void InstallPushupCompatibilityBridge()
@@ -444,7 +503,7 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
 
     private void OnDestroy()
     {
-        foreach (Texture2D texture in _panelTextures) UnityEngine.Object.Destroy(texture);
+        ReleasePanelStyles();
         if (DisableMaleByDefault != null)
             DisableMaleByDefault.SettingChanged -= OnMaleDefaultChanged;
         _maleDefaultsApplyPending = false;
@@ -473,10 +532,10 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
 
     private static void PrepareForStudioPoseChange(OCIChar character)
     {
-        if (character == null || !AutoResetPoseOnStudioChange.Value)
-            return;
+        if (character == null) return;
         ThighController controller = FindController(character.charInfo);
-        if (controller != null)
+        if (controller == null) return;
+        if (AutoResetPoseOnStudioChange.Value)
             controller.PrepareForStudioPoseChange(2);
     }
 
@@ -534,90 +593,82 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
             if (_resizeControl != 0) FinishPanelResize();
             return;
         }
-        GUI.matrix = Matrix4x4.identity;
-        if (_windowStyle == null)
+        Matrix4x4 previousMatrix = GUI.matrix;
+        GUISkin previousSkin = GUI.skin;
+        Color previousTint = GUI.color, previousContent = GUI.contentColor, previousBackground = GUI.backgroundColor;
+        try
         {
-            PreparePanelStyles();
+            if (Event.current.type == EventType.Layout || !_panelMeasured) UpdatePanelGeometry();
+            if (!_panelMeasured) return;
+            GUI.color = GUI.contentColor = GUI.backgroundColor = Color.white;
+            GUI.matrix = Matrix4x4.identity;
+            if (_windowStyle == null) PreparePanelStyles();
+            GUI.skin = _panelSkin;
+            HandlePanelResize();
+            _windowRect = GUI.Window(GetWindowId(), _windowRect, WindowFunction, "", _windowStyle);
+            if (Event.current != null)
+            {
+                _lastGuiMouse = Event.current.mousePosition;
+                _hasGuiMouse = true;
+            }
+            if (Event.current != null && Event.current.type == EventType.Repaint)
+            {
+                _mouseOverWindow = _showWindow && _windowRect.Contains(_lastGuiMouse);
+                _blockScroll = _mouseOverWindow;
+            }
         }
+        finally
+        {
+            GUI.skin = previousSkin;
+            GUI.matrix = previousMatrix;
+            GUI.color = previousTint;
+            GUI.contentColor = previousContent;
+            GUI.backgroundColor = previousBackground;
+        }
+
+    }
+
+    private void UpdatePanelGeometry()
+    {
+        int width = Screen.width, height = Screen.height;
+        if (width <= 0 || height <= 0) return;
+        int setting = _panelScalePercent.Value;
+        _scaleLimit = SomaPanelScale.Limit(width, height);
+        int percent = SomaPanelScale.Resolve(width, height, setting);
+        if (!_panelMeasured || percent != _zoom || _autoZoom != (setting == 0))
+        {
+            if (_resizeControl != 0) FinishPanelResize();
+            if (_zoom != percent)
+            {
+                _scroll *= (float)percent / _zoom;
+                ReleasePanelStyles();
+            }
+            _zoom = SomaPanelUnits.Percent = percent;
+            _autoZoom = setting == 0;
+            _panelMeasured = true;
+            _zoomButton.text = (_autoZoom ? "自动 " : "缩放 ") + percent + "%";
+        }
+        _viewWidth = width;
+        _viewHeight = height;
         if (_resizeControl == 0)
         {
-            int height = _panelHeight.Value > 0 ? _panelHeight.Value : (_page == 0 ? 429 : 679);
-            _windowRect.width = ClampPanelSize(_panelWidth.Value, MinPanelWidth, Screen.width);
-            _windowRect.height = ClampPanelSize(height, MinPanelHeight, Screen.height);
+            int reference = _sizeReferencePercent.Value;
+            // A legacy user may already have enlarged the window in pixels on a UHD monitor.
+            // Keep those stored values intact. A new resize saves logical dimensions at 100%.
+            if (reference < 100 || reference > SomaPanelScale.MaxPercent)
+            {
+                reference = _panelHeight.Value == 0 ? 100 : SomaPanelScale.Resolve(width, height, 0);
+                _sizeReferencePercent.Value = reference;
+            }
+            int w = SomaPanelScale.LegacySize(_panelWidth.Value, SomaPanelScale.MinWidth, reference);
+            int h = SomaPanelScale.LegacySize(_panelHeight.Value, SomaPanelScale.MinHeight, reference);
+            if (h == 0) h = _page == 0 ? SomaPanelScale.DefaultHeight : 736;
+            else if (reference > 100) h = Math.Max(h, SomaPanelScale.DefaultHeight);
+            _windowRect.width = ClampPanelSize(Px(w), Px(SomaPanelScale.MinWidth), _viewWidth);
+            _windowRect.height = ClampPanelSize(Px(h), Px(SomaPanelScale.MinHeight), _viewHeight);
         }
-        _windowRect.x = Mathf.Clamp(_windowRect.x, 0f, Mathf.Max(0f, Screen.width - _windowRect.width));
-        _windowRect.y = Mathf.Clamp(_windowRect.y, 0f, Mathf.Max(0f, Screen.height - _windowRect.height));
-        HandlePanelResize();
-        _windowRect = GUI.Window(GetWindowId(), _windowRect, WindowFunction, "", _windowStyle);
-        if (Event.current != null)
-        {
-            _lastGuiMouse = Event.current.mousePosition;
-            _hasGuiMouse = true;
-        }
-        if (Event.current != null && Event.current.type == EventType.Repaint)
-        {
-            _mouseOverWindow = _showWindow && _windowRect.Contains(_lastGuiMouse);
-            _blockScroll = _mouseOverWindow;
-        }
-    }
-
-    private static float ClampPanelSize(float value, int minimum, float available)
-    {
-        return Mathf.Clamp(value, Mathf.Min(minimum, available), available);
-    }
-
-    private static Rect ResizeGripRect(Rect panel)
-    {
-        return new Rect(panel.xMax - 89f, panel.yMax - 27f, 89f, 27f);
-    }
-
-    private void HandlePanelResize()
-    {
-        Event e = Event.current;
-        int id = GUIUtility.GetControlID("SomaPanelResize".GetHashCode(), FocusType.Passive);
-        if (_resizeControl == 0)
-        {
-            if (e.type != EventType.MouseDown || e.button != 0 || GUIUtility.hotControl != 0 ||
-                !ResizeGripRect(_windowRect).Contains(e.mousePosition)) return;
-            _resizeControl = id;
-            GUIUtility.hotControl = id;
-            _resizeStartMouse = e.mousePosition;
-            _resizeStartSize = new Vector2(_windowRect.width, _windowRect.height);
-            e.Use();
-            return;
-        }
-        if (e.rawType == EventType.Ignore)
-        {
-            FinishPanelResize();
-            return;
-        }
-        if (e.button != 0 || (e.rawType != EventType.MouseDrag && e.rawType != EventType.MouseUp)) return;
-        Vector2 size = _resizeStartSize + (e.mousePosition - _resizeStartMouse);
-        _windowRect.width = ClampPanelSize(size.x, MinPanelWidth, Screen.width - _windowRect.x);
-        _windowRect.height = ClampPanelSize(size.y, MinPanelHeight, Screen.height - _windowRect.y);
-        if (e.rawType == EventType.MouseUp) FinishPanelResize();
-        e.Use();
-    }
-
-    private void FinishPanelResize()
-    {
-        if (GUIUtility.hotControl == _resizeControl) GUIUtility.hotControl = 0;
-        _resizeControl = 0;
-        if (_windowRect.width == _resizeStartSize.x && _windowRect.height == _resizeStartSize.y) return;
-        _panelWidth.Value = Mathf.RoundToInt(_windowRect.width);
-        _panelHeight.Value = Mathf.RoundToInt(_windowRect.height);
-    }
-
-    private void DrawResizeGrip()
-    {
-        Rect hit = ResizeGripRect(new Rect(0f, 0f, _windowRect.width, _windowRect.height));
-        Rect face = new Rect(hit.x + 1f, hit.y + 1f, hit.width - 7f, hit.height - 6f);
-        GUI.Box(face, "拖动缩放", _resizeGrip);
-        if (Event.current.type != EventType.Repaint) return;
-        for (int row = 0; row < 3; row++)
-            for (int col = 0; col <= row; col++)
-                GUI.DrawTexture(new Rect(face.xMax - 6f - 4f * col, face.yMax - 13f + 4f * row,
-                    2f, 2f), _trackFill);
+        _windowRect.x = Mathf.Clamp(_windowRect.x, 0f, Mathf.Max(0f, _viewWidth - _windowRect.width));
+        _windowRect.y = Mathf.Clamp(_windowRect.y, 0f, Mathf.Max(0f, _viewHeight - _windowRect.height));
     }
 
     private static int GetWindowId()
@@ -625,50 +676,29 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         return Mathf.Abs("ThighPhysicsController".GetHashCode()) % 900000;
     }
 
-    private Texture2D PanelFill(float red, float green, float blue)
+    private void NoteHover(Rect bounds, string tip)
     {
-        var texture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-        texture.hideFlags = HideFlags.HideAndDontSave;
-        texture.SetPixel(0, 0, new Color(red, green, blue, 1f));
-        texture.Apply();
-        _panelTextures.Add(texture);
-        return texture;
+        if (Event.current.type == EventType.Repaint && bounds.Contains(Event.current.mousePosition))
+            _rowTip = tip;
     }
 
-    private void PreparePanelStyles()
+    private void DrawPanelHelp()
     {
-        Texture2D surface = PanelFill(0.30f, 0.35f, 0.39f);
-        Texture2D tile = PanelFill(0.43f, 0.48f, 0.53f);
-        Texture2D accent = PanelFill(0.17f, 0.58f, 0.57f);
-        _windowStyle = new GUIStyle(GUI.skin.window);
-        _windowStyle.normal.background = _windowStyle.onNormal.background = surface;
-        _windowStyle.focused.background = _windowStyle.onFocused.background = surface;
-        _windowStyle.padding = new RectOffset(14, 14, 9, 34);
-        _heading = new GUIStyle(GUI.skin.label) { fontSize = 19, fontStyle = FontStyle.Bold };
-        _heading.normal.textColor = new Color(0.65f, 0.93f, 0.88f);
-        _nav = new GUIStyle(GUI.skin.button) { alignment = TextAnchor.MiddleCenter, fixedHeight = 28f };
-        _nav.normal.background = tile;
-        _nav.hover.background = _nav.active.background = accent;
-        _nav.normal.textColor = _nav.hover.textColor = _nav.active.textColor = Color.white;
-        _resizeGrip = new GUIStyle(_nav) {
-            alignment = TextAnchor.MiddleLeft, fixedHeight = 0f, fontSize = 12,
-            padding = new RectOffset(7, 15, 0, 0)
-        };
-        _activeNav = new GUIStyle(_nav);
-        _activeNav.normal.background = accent;
-        _activeNav.fontStyle = FontStyle.Bold;
-        _slider = new GUIStyle { padding = new RectOffset(2, 2, 0, 0) };
-        _trackBase = PanelFill(0.52f, 0.59f, 0.64f);
-        _trackFill = PanelFill(0.42f, 0.76f, 0.72f);
-        _thumb = new GUIStyle(GUI.skin.horizontalSliderThumb) { fixedWidth = 12f, fixedHeight = 13f };
-        _thumb.normal.background = _thumb.hover.background = _thumb.active.background = PanelFill(0.60f, 0.91f, 0.84f);
+        if (Event.current.type != EventType.Repaint) return;
+        float top = _windowRect.height - Px(54);
+        GUI.DrawTexture(new Rect(Px(12), top, _windowRect.width - Px(24), Px(1)), _trackBase);
+        string tip = null;
+        if (new Rect(0f, 0f, _windowRect.width, _windowRect.height).Contains(Event.current.mousePosition))
+            tip = !string.IsNullOrEmpty(_rowTip) ? _rowTip : GUI.tooltip;
+        GUI.Label(new Rect(Px(12), top + Px(1), _windowRect.width - Px(126), Px(51)),
+            string.IsNullOrEmpty(tip) ? "悬停查看说明和单位，点击顶部百分比恢复自动缩放。" : tip, _footer);
     }
 
     private int PanelTabs(int selected, string[] names)
     {
         GUILayout.BeginHorizontal();
         for (int i = 0; i < names.Length; i++)
-            if (GUILayout.Button(names[i], i == selected ? _activeNav : _nav, GUILayout.ExpandWidth(true)))
+            if (GUILayout.Button(SomaPanelText.Label(names[i]), i == selected ? _activeNav : _nav, GUILayout.ExpandWidth(true)))
                 selected = i;
         GUILayout.EndHorizontal();
         return selected;
@@ -676,55 +706,76 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
 
     private void WindowFunction(int windowId)
     {
+        _rowTip = null;
         GUILayout.BeginHorizontal();
-        GUILayout.Label("Soma Dynamics", _heading);
-        GUILayout.FlexibleSpace();
-        if (GUILayout.Button("关闭", _nav, GUILayout.Width(48f)))
+        DrawPanelTitle("Soma Dynamics");
+        if (GUILayout.Button(SomaPanelText.Label("关闭"), _nav, GUILayout.Width(Px(58f))))
         {
             _showWindow = false;
             SetInputPatches(false);
         }
         GUILayout.EndHorizontal();
+        int page = PanelTabs(_page, Pages);
+        if (page != _page) { _page = page; _scroll = Vector2.zero; GUI.FocusControl(""); }
+        GUILayout.Space(Px(6f));
+        _advancedMode = _page == 1;
         if (Controllers.Count == 0)
         {
             GUILayout.Label("载入角色后即可调节物理。");
         }
         else
         {
-            if (_selected < 0 || _selected >= Controllers.Count) _selected = 0;
-            if (_selectedInstanceId >= 0 && Controllers[_selected].GetInstanceID() != _selectedInstanceId)
-            {
-                for (int i = 0; i < Controllers.Count; i++)
-                    if (Controllers[i].GetInstanceID() == _selectedInstanceId) { _selected = i; break; }
-            }
-            ThighController controller = Controllers[_selected];
-            _selectedInstanceId = controller.GetInstanceID();
+            var controller = _selection.Resolve(Controllers);
+            int selected = Controllers.IndexOf(controller);
+            int copies = StudioAPI.InsideStudio ? SomaCardSelection.Count(Controllers,controller) : 1;
             GUILayout.BeginHorizontal();
-            GUILayout.Label("当前角色", GUILayout.Width(70f));
-            if (Controllers.Count == 1) GUILayout.Label(controller.DisplayName);
-            else if (GUILayout.Button(controller.DisplayName + "  ▾", _nav)) _characterMenu = !_characterMenu;
+            GUILayout.Label("当前角色", _hint, GUILayout.Width(Px(88f)));
+            if (Controllers.Count == 1) GUILayout.Label(controller.DisplayName, _sectionHeading);
+            else if (GUILayout.Button(new GUIContent((selected+1) + " · " + controller.DisplayName + "  ▾", "展开角色列表，选择要调节的人物。"), _nav)) _characterMenu = !_characterMenu;
+            if (copies > 1)
+            {
+                _linkCopies = GUILayout.Toggle(_linkCopies, new GUIContent("同卡联动 ×" + copies,
+                    "仅同步本次修改的物理参数，随场景保存。服装、姿势、道具保持独立。"), GUILayout.Width(Px(144f)));
+                if (GUILayout.Button(new GUIContent("统一数值", "把当前角色的身体物理参数一次性应用到同卡副本。"),
+                    _nav, GUILayout.Width(Px(104f)))) _cardEdits.Unify(controller,Controllers);
+            }
             GUILayout.EndHorizontal();
             if (_characterMenu && Controllers.Count > 1)
             {
-                _characterScroll = GUILayout.BeginScrollView(_characterScroll, GUILayout.Height(Mathf.Min(110f, Controllers.Count * 33f)));
+                _characterScroll = GUILayout.BeginScrollView(_characterScroll, GUILayout.Height(Px(Mathf.Min(110f, Controllers.Count * 36f))));
                 for (int i = 0; i < Controllers.Count; i++)
-                    if (GUILayout.Button(Controllers[i].DisplayName, i == _selected ? _activeNav : _nav))
+                    if (GUILayout.Button(new GUIContent((i+1) + " · " + Controllers[i].DisplayName, "编辑这名角色的物理。"), i == selected ? _activeNav : _nav))
                     {
-                        _selected = i;
-                        _selectedInstanceId = Controllers[i].GetInstanceID();
+                        _selection.Choose(controller = Controllers[i]);
+                        GUI.FocusControl("");
                         _characterMenu = false;
                     }
                 GUILayout.EndScrollView();
             }
-            int page = PanelTabs(_page, Pages);
-            if (page != _page) { _page = page; _scroll = Vector2.zero; GUI.FocusControl(""); }
-            _advancedMode = _page == 1;
             _scroll = GUILayout.BeginScrollView(_scroll);
-            DrawControllerPanel(Controllers[_selected]);
+            int scope = PanelEditScope();
+            if (scope != 0) _cardEdits.Begin(controller,scope);
+            DrawControllerPanel(controller);
+            if (scope != 0) _cardEdits.Finish(Controllers,_linkCopies);
             GUILayout.EndScrollView();
+            if (Event.current.type == EventType.Repaint &&
+                !GUILayoutUtility.GetLastRect().Contains(Event.current.mousePosition))
+                _rowTip = null;
         }
+        DrawPanelHelp();
         DrawResizeGrip();
-        GUI.DragWindow(new Rect(0f, 0f, _windowRect.width - 80f, 32f));
+        GUI.DragWindow(new Rect(0f, 0f, _windowRect.width - Px(270), Px(46)));
+    }
+
+    private int PanelEditScope()
+    {
+        if (!StudioAPI.InsideStudio) return 0;
+        var action = Event.current.type;
+        if (action != EventType.MouseDown && action != EventType.MouseDrag && action != EventType.MouseUp &&
+            action != EventType.KeyDown && action != EventType.KeyUp && action != EventType.ExecuteCommand) return 0;
+        if (_page == 2) return (_toolPage == 0 || _toolPage == 3) ? SomaCardEdits.Body : 0;
+        if (_page == 0 && action == EventType.MouseUp) return SomaCardEdits.Body;
+        return 1 << _selectedPart;
     }
 
     private void DrawControllerPanel(ThighController controller)
@@ -740,15 +791,15 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         }
         if (!_advancedMode)
         {
-            GUILayout.Space(4f);
+            GUILayout.Space(Px(4f));
             GUILayout.BeginHorizontal();
-            GUILayout.Label("舞蹈预设", GUILayout.Width(70f));
-            if (GUILayout.Button("低 · 轻舞", _nav)) ApplyFeelPreset(controller, FleshFeelPreset.Stable);
-            if (GUILayout.Button("中 · 律动", _nav)) ApplyFeelPreset(controller, FleshFeelPreset.Natural);
-            if (GUILayout.Button("高 · 强拍", _nav)) ApplyFeelPreset(controller, FleshFeelPreset.Dance);
+            GUILayout.Label("全身舞蹈预设", GUILayout.Width(Px(108f)));
+            if (GUILayout.Button(SomaPanelText.Label("低 · 轻舞"), _nav)) ApplyFeelPreset(controller, FleshFeelPreset.Stable);
+            if (GUILayout.Button(SomaPanelText.Label("中 · 律动"), _nav)) ApplyFeelPreset(controller, FleshFeelPreset.Natural);
+            if (GUILayout.Button(SomaPanelText.Label("高 · 强拍"), _nav)) ApplyFeelPreset(controller, FleshFeelPreset.Dance);
             GUILayout.EndHorizontal();
         }
-        GUILayout.Space(4f);
+        GUILayout.Space(Px(4f));
         string[] partNames = PartNames;
         _selectedPart = PanelTabs(_selectedPart, partNames);
         FleshPartId partId = (FleshPartId)_selectedPart;
@@ -762,7 +813,7 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
 
         bool oldPartEnabled = part.Enabled;
         bool newPartEnabled = GUILayout.Toggle(part.Enabled,
-            " 启用" + partLabel + "物理");
+            new GUIContent("启用" + partLabel + "物理", "开关当前角色此部位的摆动，设置随场景或角色卡保存。"));
         if (newPartEnabled != oldPartEnabled)
         {
             part.Enabled = newPartEnabled;
@@ -772,12 +823,12 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
 
         bool gamePhysics = part.GamePhysics;
         GUILayout.BeginHorizontal();
-        GUILayout.Label("求解模式", GUILayout.Width(80f));
-        if (GUILayout.Button("弹簧 Spring", !gamePhysics ? _activeNav : _nav, GUILayout.Width(130f)) && gamePhysics)
+        GUILayout.Label("求解模式", GUILayout.Width(Px(108f)));
+        if (GUILayout.Button(SomaPanelText.Label("弹簧"), !gamePhysics ? _activeNav : _nav) && gamePhysics)
         {
             part.GamePhysics = false;
         }
-        if (GUILayout.Button("链式 Chain", gamePhysics ? _activeNav : _nav, GUILayout.Width(130f)) && !gamePhysics)
+        if (GUILayout.Button(SomaPanelText.Label("链式"), gamePhysics ? _activeNav : _nav) && !gamePhysics)
         {
             part.GamePhysics = true;
         }
@@ -791,9 +842,16 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         }
 
         string ctrlId = "c" + controller.GetInstanceID() + "_p" + _selectedPart;
+        if (partId == FleshPartId.Thigh)
+        {
+            bool automatic = GUILayout.Toggle(AutoResetPoseOnStudioChange.Value,
+                SomaPanelText.Label("自动校准姿态（全局）"));
+            if (automatic != AutoResetPoseOnStudioChange.Value)
+                AutoResetPoseOnStudioChange.Value = automatic;
+        }
         if (!_advancedMode)
         {
-            GUILayout.Space(6f);
+            GUILayout.Space(Px(6f));
             float strength = FleshTuning.GetStrength(part);
             float newStrength = NumericSlider(ctrlId + "_simple_strength", strength, 0f,
                 FleshParameterRanges.TargetMax, "摆动强度");
@@ -822,13 +880,16 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
                 calf.Amp = NumericSlider(ctrlId + (part.GamePhysics ? "_calf_chain" : "_calf_spring"), calf.Amp,
                     0f, FleshParameterRanges.BoneAmplitudeMax, "小腿幅度", true);
             }
-            if (customSoftness) GUILayout.Label("＊逐骨数值已自定义，柔顺度按当前惯性显示。");
+            if (customSoftness) GUILayout.Label("＊逐骨数值已自定义，柔顺度按当前惯性显示。", _hint);
             if (Time.unscaledTime < _feedbackUntil) GUILayout.Label(_presetFeedback);
-            GUILayout.Space(6f);
+            GUILayout.Space(Px(6f));
             GUILayout.BeginHorizontal();
-            if (GUILayout.Button("恢复姿态", _nav))
-                controller.ClearDeformation();
-            if (GUILayout.Button("重设本部位", _nav))
+            if (GUILayout.Button(SomaPanelText.Label(partId == FleshPartId.Thigh ? "校准腿部" : "恢复姿态"), _nav))
+            {
+                if (partId == FleshPartId.Thigh) controller.CalibrateLegPose();
+                else controller.ClearDeformation();
+            }
+            if (GUILayout.Button(SomaPanelText.Label("重设本部位"), _nav))
             {
                 controller.SetParams(partId, ThighParams.CreatePartDefaults(partId));
                 controller.ClearDeformation();
@@ -838,51 +899,53 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
             return;
         }
 
-        GUILayout.Label("动作增益  Motion gain (0–10)");
         part.MotionGain = NumericSlider(ctrlId + "_mg", part.MotionGain, 0f,
-            FleshParameterRanges.MotionGainMax, "");
+            FleshParameterRanges.MotionGainMax, "动作增益");
         if (part.GamePhysics)
         {
-            GUILayout.Space(6f);
-            GUILayout.Label("链式求解参数  Chain solver");
+            GUILayout.Space(Px(6f));
+            GUILayout.Label("链式求解", _sectionHeading);
             ChainParams chain = part.Chain;
-            GUILayout.Label("Weight");
+
             chain.Weight = NumericSlider(ctrlId + "_cw", chain.Weight, 0f,
-                FleshParameterRanges.WeightMax, "");
-            GUILayout.Label("Gravity");
+                FleshParameterRanges.WeightMax, "权重");
+
             chain.Gravity = NumericSlider(ctrlId + "_cg", chain.Gravity,
-                -FleshParameterRanges.GravityMax, FleshParameterRanges.GravityMax, "");
-            chain.Damping = NumericSlider(ctrlId + "_cd", chain.Damping, 0f, 1f, "Damping");
-            chain.Elasticity = NumericSlider(ctrlId + "_ce", chain.Elasticity, 0f, 1f, "Elasticity");
-            chain.Stiffness = NumericSlider(ctrlId + "_cs", chain.Stiffness, 0f, 1f, "Stiffness");
+                -FleshParameterRanges.GravityMax, FleshParameterRanges.GravityMax, "重力偏移");
+            chain.Damping = NumericSlider(ctrlId + "_cd", chain.Damping, 0f, 1f, "阻尼");
+            chain.Elasticity = NumericSlider(ctrlId + "_ce", chain.Elasticity, 0f, 1f, "弹性");
+            chain.Stiffness = NumericSlider(ctrlId + "_cs", chain.Stiffness, 0f, 1f, "刚度");
             chain.Inert = NumericSlider(ctrlId + "_ci", chain.Inert, 0f,
-                FleshParameterRanges.CustomInertMax, "Inert");
+                FleshParameterRanges.CustomInertMax, "惯性");
             chain.JitterFreq = NumericSlider(ctrlId + "_cjf", chain.JitterFreq, 0f,
                 FleshParameterRanges.JitterFrequencyMax,
                 "回弹速度");
         }
         else
         {
-            GUILayout.Label("Weight");
+
             part.Weight = NumericSlider(ctrlId + "_w", part.Weight, 0f,
-                FleshParameterRanges.WeightMax, "");
-            GUILayout.Label("Gravity");
+                FleshParameterRanges.WeightMax, "权重");
+
             part.Gravity = NumericSlider(ctrlId + "_g", part.Gravity,
-                -FleshParameterRanges.GravityMax, FleshParameterRanges.GravityMax, "");
+                -FleshParameterRanges.GravityMax, FleshParameterRanges.GravityMax, "重力偏移");
             part.JitterFreq = NumericSlider(ctrlId + "_jf", part.JitterFreq, 0f,
                 FleshParameterRanges.JitterFrequencyMax,
                 "回弹速度");
             part.MotionSmooth = NumericSlider(ctrlId + "_ms", part.MotionSmooth, 0.05f,
                 FleshParameterRanges.MotionSmoothMax,
                 "输入跟随");
-            DrawBoneSection(ctrlId, partLabel + " flesh (shared)", part.Thigh00);
+            DrawBoneSection(ctrlId, partLabel, part.Thigh00);
         }
 
-        GUILayout.Space(6f);
+        GUILayout.Space(Px(6f));
         GUILayout.BeginHorizontal();
-        if (GUILayout.Button("恢复姿态  Restore pose"))
-            controller.ClearDeformation();
-        if (GUILayout.Button("恢复推荐基线  Reset"))
+        if (GUILayout.Button(SomaPanelText.Label(partId == FleshPartId.Thigh ? "校准腿部" : "恢复姿态")))
+        {
+            if (partId == FleshPartId.Thigh) controller.CalibrateLegPose();
+            else controller.ClearDeformation();
+        }
+        if (GUILayout.Button(SomaPanelText.Label("重设本部位")))
         {
             controller.SetParams(partId, ThighParams.CreatePartDefaults(partId));
             controller.ClearDeformation();
@@ -890,19 +953,20 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         }
         GUILayout.EndHorizontal();
 
-        GUILayout.Space(6f);
+        GUILayout.Space(Px(6f));
         DrawBoneAmounts(ctrlId, part.GamePhysics ? part.ChainBones : part.Bones,
             part.GamePhysics, BoneLabels[_selectedPart]);
     }
 
     private GUILayoutOption HintWidth()
     {
-        return GUILayout.Width(Mathf.Max(1f, _windowRect.width - _windowStyle.padding.horizontal - 24f));
+        return GUILayout.Width(Mathf.Max(1f, _windowRect.width - _windowStyle.padding.horizontal - Px(24)));
     }
 
     private void DrawProfilePanel(ThighController controller)
     {
-        GUILayout.Label("配置文件（全角色）  Profile import / export");
+        GUILayout.Label("角色物理预设", _sectionHeading);
+        GUILayout.Label("XML 文件包含当前角色的大腿、手臂、腹部、胸部和臀部参数。", _hint, HintWidth());
         string[] presetFiles = GetPresetFiles();
         if (presetFiles.Length > 0)
         {
@@ -914,11 +978,15 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         }
         else
         {
-            GUILayout.Label("暂无配置文件  No profiles");
+            GUILayout.Label("预设目录中还没有 XML 文件。");
         }
         GUILayout.BeginHorizontal();
+        GUILayout.Label("文件名", GUILayout.Width(Px(60f)));
         _presetName = GUILayout.TextField(_presetName, 120);
-        if (GUILayout.Button("保存当前设置  Save"))
+        NoteHover(GUILayoutUtility.GetLastRect(), "输入保存名称，扩展名可省略。");
+        GUILayout.EndHorizontal();
+        GUILayout.BeginHorizontal();
+        if (GUILayout.Button(SomaPanelText.Label("保存当前")))
         {
             string targetPath = Path.Combine(PresetDirectory.Value, EnsureXml(_presetName));
             controller.SavePreset(targetPath);
@@ -929,12 +997,15 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
             }
             Logger.LogInfo("FPC_PRESET_APPLY saved preset " + Path.GetFileName(targetPath));
         }
-        if (GUILayout.Button("应用所选  Apply") && presetFiles.Length > 0)
+        bool canEdit = GUI.enabled;
+        GUI.enabled = canEdit && presetFiles.Length > 0;
+        if (GUILayout.Button(SomaPanelText.Label("应用所选")) && presetFiles.Length > 0)
         {
             controller.LoadPreset(Path.Combine(PresetDirectory.Value, presetFiles[_presetIndex]));
             controller.Apply(resetPosition: true);
         }
-        if (GUILayout.Button("浏览文件  Browse..."))
+        GUI.enabled = canEdit;
+        if (GUILayout.Button(SomaPanelText.Label("打开文件…")))
         {
             string sourcePath;
             if (WindowsFileDialog.ShowOpen(PresetDirectory.Value, out sourcePath))
@@ -945,17 +1016,20 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         }
         GUILayout.EndHorizontal();
         GUILayout.BeginHorizontal();
-        if (GUILayout.Button("设为默认  Set default") && presetFiles.Length > 0)
+        GUI.enabled = canEdit && presetFiles.Length > 0;
+        if (GUILayout.Button(SomaPanelText.Label("设为默认")) && presetFiles.Length > 0)
         {
             DefaultPreset.Value = presetFiles[_presetIndex];
             Logger.LogInfo("FPC_PRESET_APPLY default preset set to " + DefaultPreset.Value);
         }
-        if (GUILayout.Button("清除默认  Clear default"))
+        GUI.enabled = canEdit && !string.IsNullOrEmpty(DefaultPreset.Value);
+        if (GUILayout.Button(SomaPanelText.Label("清除默认")))
         {
             DefaultPreset.Value = "";
             Logger.LogInfo("FPC_PRESET_APPLY default preset cleared");
         }
-        if (GUILayout.Button("导出  Export"))
+        GUI.enabled = canEdit;
+        if (GUILayout.Button(SomaPanelText.Label("另存为…")))
         {
             string targetPath;
             if (WindowsFileDialog.ShowSave(PresetDirectory.Value, EnsureXml(_presetName), out targetPath))
@@ -965,27 +1039,27 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         }
         GUILayout.EndHorizontal();
         GUILayout.Label(string.IsNullOrEmpty(DefaultPreset.Value)
-            ? "默认预设：未设置；无卡数据的角色使用内置参数。"
-            : "默认预设：" + DefaultPreset.Value + "（无卡数据的角色自动应用）",
-            HintWidth());
+            ? "未设置默认预设。没有卡内参数的角色使用内置参数。"
+            : "默认预设　" + DefaultPreset.Value + "（无卡数据的角色自动应用）",
+            _hint, HintWidth());
     }
 
     private void DrawTimelinePanel()
     {
-        GUILayout.Label("Timeline 兼容  Timeline compatibility");
+        GUILayout.Label("时间轴播放兼容", _sectionHeading);
         int timelineMode = !TimelinePlaybackSpringFallback.Value ? 0
             : TimelineSpringFallbackAuto.Value ? 2 : 1;
         int newTimelineMode = timelineMode;
         GUILayout.BeginHorizontal();
-        if (GUILayout.Toggle(timelineMode == 0, "关闭  Off") && timelineMode != 0)
+        if (GUILayout.Button(new GUIContent("关闭", "保留时间轴播放前的求解模式。"), timelineMode == 0 ? _activeNav : _nav) && timelineMode != 0)
         {
             newTimelineMode = 0;
         }
-        if (GUILayout.Toggle(timelineMode == 1, "手动  Manual") && timelineMode != 1)
+        if (GUILayout.Button(SomaPanelText.Label("手动"), timelineMode == 1 ? _activeNav : _nav) && timelineMode != 1)
         {
             newTimelineMode = 1;
         }
-        if (GUILayout.Toggle(timelineMode == 2, "自动  Auto") && timelineMode != 2)
+        if (GUILayout.Button(SomaPanelText.Label("自动"), timelineMode == 2 ? _activeNav : _nav) && timelineMode != 2)
         {
             newTimelineMode = 2;
         }
@@ -1000,45 +1074,45 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         }
         if (newTimelineMode == 0)
         {
-            GUILayout.Label("默认关闭；只在遇到播放即扭曲的特殊场景时开启。",
-                HintWidth());
+            GUILayout.Label("关闭时，时间轴播放沿用角色已选的求解方式。",
+                _hint, HintWidth());
         }
         else if (newTimelineMode == 1)
         {
             GUILayout.Label(TimelineConstraintBridge.IsTimelinePlaying()
-                ? "状态：Timeline 播放中，Chain 部位正在临时使用 Spring；停止后自动恢复。"
-                : "状态：待命；仅在 Timeline 播放期间生效，不改角色卡模式。",
-                HintWidth());
+                ? "播放中，链式部位暂时使用弹簧。停止播放后恢复。"
+                : "等待播放。播放时间轴时，链式部位会临时使用弹簧。",
+                _hint, HintWidth());
         }
         else
         {
             GUILayout.Label(TimelineConstraintBridge.IsTimelinePlaying()
-                ? "状态：自动模式——仅 Timeline 实际驱动（NodesConstraints）的角色临时使用 Spring。"
-                : "状态：自动待命——播放 Timeline 并驱动角色时自动生效，不改角色卡模式。",
-                HintWidth());
+                ? "播放中。通过节点约束驱动的角色临时使用弹簧。"
+                : "等待播放。时间轴通过节点约束驱动角色后自动生效。",
+                _hint, HintWidth());
         }
         string timelineHotkey = TimelineSpringFallbackKey.Value.MainKey == KeyCode.None
             ? "未设置（可在 F1 配置）"
             : TimelineSpringFallbackKey.Value.ToString();
-        GUILayout.Label("快捷键：" + timelineHotkey, HintWidth());
+        GUILayout.Label("快捷键：" + timelineHotkey, _hint, HintWidth());
 
 
     }
 
     private void DrawDefaultsPanel()
     {
-        GUILayout.Label("默认值  Defaults (global)");
-        DrawDefaultToggle(DisableMaleByDefault, " 男性角色默认关闭  Disable males by default");
-        GUILayout.Label("男性载入时关闭全部位；可手动开启，换装保留手动选择。", HintWidth());
+        GUILayout.Label("角色载入默认值", _sectionHeading);
+        DrawDefaultToggle(DisableMaleByDefault, "男性角色默认关闭");
+        GUILayout.Label("男性载入时各部位默认关闭。手动启用后，换装会保留选择。", _hint, HintWidth());
         bool defaultsChanged = false;
-        defaultsChanged |= DrawDefaultToggle(DefaultThighEnabled, " 默认启用 大腿 Thigh");
-        defaultsChanged |= DrawDefaultToggle(DefaultArmEnabled, " 默认启用 手臂 Arm");
-        defaultsChanged |= DrawDefaultToggle(DefaultBellyEnabled, " 默认启用 腹部 Belly");
-        defaultsChanged |= DrawDefaultToggle(DefaultBreastEnabled, " 默认启用 胸部 Breast");
-        defaultsChanged |= DrawDefaultToggle(DefaultButtEnabled, " 默认启用 臀部 Butt");
+        defaultsChanged |= DrawDefaultToggle(DefaultThighEnabled, "默认启用大腿");
+        defaultsChanged |= DrawDefaultToggle(DefaultArmEnabled, "默认启用手臂");
+        defaultsChanged |= DrawDefaultToggle(DefaultBellyEnabled, "默认启用腹部");
+        defaultsChanged |= DrawDefaultToggle(DefaultBreastEnabled, "默认启用胸部");
+        defaultsChanged |= DrawDefaultToggle(DefaultButtEnabled, "默认启用臀部");
         bool oldApplyAll = ApplyDefaultsToAllCharacters.Value;
         bool newApplyAll = GUILayout.Toggle(oldApplyAll,
-            " 应用到所有角色（覆盖卡片保存的启用状态）");
+            SomaPanelText.Label("覆盖全部角色的部位开关"));
         if (newApplyAll != oldApplyAll)
         {
             ApplyDefaultsToAllCharacters.Value = newApplyAll;
@@ -1066,15 +1140,15 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
             }
         }
         GUILayout.Label(ApplyDefaultsToAllCharacters.Value
-            ? "已对所有角色立即生效；新加载的角色也按此开关。"
-            : "仅对新加载且无卡数据的角色生效（勾选上面这项可立即应用到已加载角色）。",
-            HintWidth());
+            ? "已载入角色和随后载入的角色都使用这些开关。"
+            : "只有新载入且没有卡内参数的角色会使用这些开关。",
+            _hint, HintWidth());
     }
 
     private static bool DrawDefaultToggle(ConfigEntry<bool> entry, string label)
     {
         bool oldValue = entry.Value;
-        bool newValue = GUILayout.Toggle(oldValue, label);
+        bool newValue = GUILayout.Toggle(oldValue, SomaPanelText.Label(label));
         if (newValue != oldValue)
         {
             entry.Value = newValue;
@@ -1107,20 +1181,17 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         softness /= 5f;
         motion /= 5f;
 
-        GUILayout.Label("全身控制  Global controls");
+        GUILayout.Label("全身参数", _sectionHeading);
         GUILayout.Label("数值显示五个部位的平均值。调整某一项会把五个部位的该项设为同值。",
-            HintWidth());
+            _hint, HintWidth());
         if (breast.AdvancedOverride || butt.AdvancedOverride)
-            GUILayout.Label("胸臀含逐骨覆盖。全身强度或柔顺度会切回推荐映射，动作响应可独立调整。");
-        GUILayout.Label("摆动强度  Swing");
+            GUILayout.Label("胸臀含逐骨覆盖。全身强度或柔顺度会切回推荐映射，动作响应可独立调整。", _hint, HintWidth());
         float newStrength = NumericSlider(ctrlId + "_strength", strength, 0f,
-            FleshParameterRanges.TargetMax, "");
-        GUILayout.Label("柔顺度  Softness");
+            FleshParameterRanges.TargetMax, "摆动强度");
         float newSoftness = NumericSlider(ctrlId + "_softness", softness, 0f,
-            FleshParameterRanges.TargetMax, "");
-        GUILayout.Label("动作响应  Motion response");
+            FleshParameterRanges.TargetMax, "柔顺度");
         float newMotion = NumericSlider(ctrlId + "_motion", motion, 0f,
-            FleshParameterRanges.TargetMax, "");
+            FleshParameterRanges.TargetMax, "动作响应");
         bool setStrength = Mathf.Abs(newStrength - strength) > 0.00001f;
         bool setSoftness = Mathf.Abs(newSoftness - softness) > 0.00001f;
         bool setMotion = Mathf.Abs(newMotion - motion) > 0.00001f;
@@ -1130,7 +1201,7 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
                 setStrength, setSoftness, setMotion);
         }
 
-        GUILayout.Label("大腿、手臂、腹部求解器  Limb and belly solver");
+        GUILayout.Label("大腿、手臂与腹部求解模式", _sectionHeading);
         ThighParams wholeThigh = controller.GetParams(FleshPartId.Thigh);
         ThighParams wholeArm = controller.GetParams(FleshPartId.Arm);
         ThighParams wholeBelly = controller.GetParams(FleshPartId.Belly);
@@ -1139,16 +1210,16 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         bool allChain = wholeThigh.GamePhysics && wholeArm.GamePhysics &&
                         wholeBelly.GamePhysics;
         GUILayout.BeginHorizontal();
-        if (GUILayout.Button((allSpring ? "● " : "○ ") + "全部弹簧  All Spring") && !allSpring)
+        if (GUILayout.Button(SomaPanelText.Label("全部弹簧"), allSpring ? _activeNav : _nav) && !allSpring)
         {
             SetAllPartsMode(controller, false);
         }
-        if (GUILayout.Button((allChain ? "● " : "○ ") + "全部链式  All Chain") && !allChain)
+        if (GUILayout.Button(SomaPanelText.Label("全部链式"), allChain ? _activeNav : _nav) && !allChain)
         {
             SetAllPartsMode(controller, true);
         }
         GUILayout.EndHorizontal();
-        GUILayout.Label("实时生效 · 随角色卡保存  Live · Saved with character card");
+        GUILayout.Label("设置即时生效，随场景或角色卡保存。", _hint);
     }
 
     private static void SetAllPartsMode(ThighController controller, bool chain)
@@ -1180,19 +1251,23 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         float oldStrength = part.Strength;
         float oldSoftness = part.Softness;
         float oldResponse = part.MotionResponse;
-        GUILayout.Space(6f);
-        if (_advancedMode) GUILayout.Label("游戏原生碰撞链");
+        GUILayout.Space(Px(6f));
+        if (_advancedMode) GUILayout.Label("游戏原生碰撞链", _sectionHeading);
         bool newEnabled = GUILayout.Toggle(part.Enabled,
-            " 启用" + partLabel + "物理");
+            new GUIContent("启用" + partLabel + "物理", "开关当前角色此部位的摆动，设置随场景或角色卡保存。"));
         if (newEnabled != oldEnabled)
         {
             part.Enabled = newEnabled;
         }
         if (partId == FleshPartId.Breast)
-            GUILayout.Label("穿着状态　" + controller.CurrentBustStateLabel,
-                HintWidth());
+        {
+            int state = controller.CurrentBustWearState;
+            string wear = state == 2 ? "上衣" : state == 1 ? "内衣" : "无上衣";
+            GUILayout.Label("穿着状态　" + wear + "  ·  第 " + (controller.CurrentCoordinateIndex + 1) + " 套",
+                _hint, HintWidth());
+        }
 
-        GUILayout.Space(6f);
+        GUILayout.Space(Px(6f));
         bool guiEnabled = GUI.enabled;
         if (part.AdvancedOverride)
             GUILayout.Label("逐骨覆盖生效中。动作响应仍可调节。");
@@ -1204,10 +1279,16 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         GUI.enabled = guiEnabled;
         part.MotionResponse = NumericSlider(ctrlId + "_native_response",
             part.MotionResponse, 0f, FleshParameterRanges.TargetMax, "动作响应");
+        if (partId == FleshPartId.Breast && part.Enabled && part.MotionResponse <= 0.00001f &&
+            GUILayout.Button(new GUIContent("动作响应为零　恢复本套中档响应",
+                "只恢复当前穿着状态的动作响应，保留逐骨设置和其他服装。")))
+        {
+            part.MotionResponse = NativeBodyTuning.MediumBustResponse(controller.CurrentBustWearState);
+        }
         bool simpleChanged = Mathf.Abs(part.Strength - oldStrength) > 0.00001f ||
                              Mathf.Abs(part.Softness - oldSoftness) > 0.00001f ||
                              Mathf.Abs(part.MotionResponse - oldResponse) > 0.00001f;
-        if (part.AdvancedOverride && GUILayout.Button("切回推荐映射  Use mapped values"))
+        if (part.AdvancedOverride && GUILayout.Button(SomaPanelText.Label("使用推荐映射")))
         {
             part.AdvancedOverride = false;
             simpleChanged = true;
@@ -1217,12 +1298,12 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         if (_advancedMode)
         {
             float oldGravity = part.Gravity;
-            GUILayout.Label("重力  Gravity");
+
             part.Gravity = NumericSlider(ctrlId + "_native_gravity", part.Gravity,
                 -FleshParameterRanges.NativeGravityMax,
-                FleshParameterRanges.NativeGravityMax, "");
+                FleshParameterRanges.NativeGravityMax, "原生重力");
             advancedChanged = part.Gravity != oldGravity;
-            if (!part.AdvancedOverride && GUILayout.Button("从当前生效值开始逐骨编辑  Edit effective values"))
+            if (!part.AdvancedOverride && GUILayout.Button(SomaPanelText.Label("编辑生效骨骼值")))
             {
                 NativeBodyTuning.BeginOverride(part, partId);
                 advancedChanged = true;
@@ -1237,7 +1318,7 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
             }
             GUI.enabled = guiEnabled;
             if (partId == FleshPartId.Breast &&
-                GUILayout.Button("应用到全部胸部状态  Apply to all breast states"))
+                GUILayout.Button(SomaPanelText.Label("复制到全部胸部状态")))
             {
                 controller.CopyCurrentBreastToAllStates();
             }
@@ -1247,9 +1328,9 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         if (oldEnabled != part.Enabled || simpleChanged || advancedChanged)
             controller.RequestNativeReapply(1);
 
-        GUILayout.Space(6f);
+        GUILayout.Space(Px(6f));
         GUILayout.BeginHorizontal();
-        if (GUILayout.Button("恢复推荐基线  Reset"))
+        if (GUILayout.Button(SomaPanelText.Label("重设本部位")))
         {
             controller.SetNativeParams(partId, NativeBodyParams.CreateDefault(partId));
             controller.Apply(resetPosition: true);
@@ -1257,36 +1338,36 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
             return;
         }
         GUILayout.EndHorizontal();
-        GUILayout.Label("保留游戏碰撞；参数实时生效并随角色卡保存。",
-            HintWidth());
+        GUILayout.Label("使用游戏原生碰撞，设置即时生效并随场景或角色卡保存。",
+            _hint, HintWidth());
     }
 
     private bool DrawNativeBoneEditor(string ctrlId, int index, string label,
         NativeBoneParams bone)
     {
         bool changed = false;
-        GUILayout.Space(4f);
-        GUILayout.Label(label);
-        bool rotation = GUILayout.Toggle(bone.IsRotationCalc, " RotationCalc");
+        GUILayout.Space(Px(4f));
+        GUILayout.Label(new GUIContent((label.Contains("bust") ? "胸部" : "臀部") + "第 " + (index + 1) + " 节", "游戏骨骼　" + label), _sectionHeading);
+        bool rotation = GUILayout.Toggle(bone.IsRotationCalc, SomaPanelText.Label("参与旋转计算"));
         if (rotation != bone.IsRotationCalc)
         {
             bone.IsRotationCalc = rotation;
             changed = true;
         }
         float value = NumericSlider(ctrlId + "_nb" + index + "_d", bone.Damping,
-            0f, 1f, "Damping");
+            0f, 1f, "阻尼");
         changed |= Mathf.Abs(value - bone.Damping) > 0.00001f;
         bone.Damping = value;
         value = NumericSlider(ctrlId + "_nb" + index + "_e", bone.Elasticity,
-            0f, 1f, "Elasticity");
+            0f, 1f, "弹性");
         changed |= Mathf.Abs(value - bone.Elasticity) > 0.00001f;
         bone.Elasticity = value;
         value = NumericSlider(ctrlId + "_nb" + index + "_s", bone.Stiffness,
-            0f, 1f, "Stiffness");
+            0f, 1f, "刚度");
         changed |= Mathf.Abs(value - bone.Stiffness) > 0.00001f;
         bone.Stiffness = value;
         value = NumericSlider(ctrlId + "_nb" + index + "_i", bone.Inert,
-            0f, 1f, "Inert");
+            0f, 1f, "惯性");
         changed |= Mathf.Abs(value - bone.Inert) > 0.00001f;
         bone.Inert = value;
         return changed;
@@ -1316,23 +1397,21 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
     private bool DrawBoneSection(string ctrlId, string label, ThighBoneParams bone)
     {
         bool changed = false;
-        GUILayout.Space(4f);
-        GUILayout.Label("共享骨骼参数  Shared bone · " + label);
-        float value = NumericSlider(ctrlId + "_d", bone.Damping, 0f, 1f, "Damping");
+        GUILayout.Space(Px(4f));
+        GUILayout.Label(label + "共用骨骼参数", _sectionHeading);
+        float value = NumericSlider(ctrlId + "_d", bone.Damping, 0f, 1f, "阻尼");
         changed |= Mathf.Abs(value - bone.Damping) > 0.00001f;
         bone.Damping = value;
-        value = NumericSlider(ctrlId + "_e", bone.Elasticity, 0f, 1f, "Elasticity");
+        value = NumericSlider(ctrlId + "_e", bone.Elasticity, 0f, 1f, "弹性");
         changed |= Mathf.Abs(value - bone.Elasticity) > 0.00001f;
         bone.Elasticity = value;
-        value = NumericSlider(ctrlId + "_s", bone.Stiffness, 0f, 1f, "Stiffness");
+        value = NumericSlider(ctrlId + "_s", bone.Stiffness, 0f, 1f, "刚度");
         changed |= Mathf.Abs(value - bone.Stiffness) > 0.00001f;
         bone.Stiffness = value;
         value = NumericSlider(ctrlId + "_i", bone.Inert, 0f,
-            FleshParameterRanges.CustomInertMax, "Inert");
+            FleshParameterRanges.CustomInertMax, "惯性");
         changed |= Mathf.Abs(value - bone.Inert) > 0.00001f;
         bone.Inert = value;
-        GUILayout.Label("参数实时生效；安全限制由求解器统一处理。",
-            HintWidth());
         return changed;
     }
 
@@ -1340,32 +1419,31 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         string[] boneLabels)
     {
         bool changed = false;
-        GUILayout.Space(4f);
-        GUILayout.Label("逐骨参数  Per-bone · " + (chainMode ? "Chain" : "Spring") +
-            " · Amp 位移倍率 / Rot 旋转倍率 / RC 朝向下一骨");
+        GUILayout.Space(Px(4f));
+        GUILayout.Label("逐骨调节", _sectionHeading);
         string modePrefix = chainMode ? "_c" : "_s";
         for (int r = 0; r < boneLabels.Length; r++)
         {
             int i = r;
             PerBoneAmount amount = bones.Get(i);
             GUILayout.BeginHorizontal();
-            bool enabled = GUILayout.Toggle(amount.Enabled, boneLabels[r], GUILayout.Width(120f));
+            bool enabled = GUILayout.Toggle(amount.Enabled, new GUIContent(boneLabels[r], "启用这段骨骼的物理输出。"), GUILayout.Width(Px(110f)));
             changed |= enabled != amount.Enabled;
             amount.Enabled = enabled;
             bool anchorOnly = chainMode && _selectedPart != (int)FleshPartId.Thigh && i == 0 && boneLabels.Length > 1;
-            GUILayout.Label(anchorOnly ? "瞄准" : "Amp", GUILayout.Width(32f));
+            GUILayout.Label(new GUIContent(anchorOnly ? "瞄准" : "位移", SomaPanelText.Label(anchorOnly ? "朝向倍率" : "位移倍率").tooltip), GUILayout.Width(Px(40f)));
             float value = NumericSlider(ctrlId + modePrefix + "_b" + i + "_a",
-                amount.Amp, 0f, FleshParameterRanges.BoneAmplitudeMax, "");
+                amount.Amp, 0f, FleshParameterRanges.BoneAmplitudeMax, "", false, anchorOnly ? "朝向倍率" : "位移倍率");
             changed |= Mathf.Abs(value - amount.Amp) > 0.00001f;
             amount.Amp = value;
-            GUILayout.Label("Rot", GUILayout.Width(28f));
+            GUILayout.Label(new GUIContent("旋转", SomaPanelText.Label("旋转倍率").tooltip), GUILayout.Width(Px(40f)));
             value = NumericField(ctrlId + modePrefix + "_b" + i + "_r", amount.RotAmp,
-                0f, FleshParameterRanges.RotationAmplitudeMax, 52f);
+                0f, FleshParameterRanges.RotationAmplitudeMax, 58f, "旋转倍率");
             changed |= Mathf.Abs(value - amount.RotAmp) > 0.00001f;
             amount.RotAmp = value;
             if (i + 1 < boneLabels.Length)
             {
-                bool rotCalc = GUILayout.Toggle(amount.RotCalc, "RC", GUILayout.Width(38f));
+                bool rotCalc = GUILayout.Toggle(amount.RotCalc, new GUIContent("朝向", SomaPanelText.Label("朝向下一骨").tooltip), GUILayout.Width(Px(80f)));
                 changed |= rotCalc != amount.RotCalc;
                 amount.RotCalc = rotCalc;
             }
@@ -1373,24 +1451,24 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
             GUILayout.BeginHorizontal();
             if (anchorOnly)
             {
-                GUILayout.Label("固定锚点  ·  朝向下一骨时使用瞄准与旋转倍率");
+                GUILayout.Label("固定锚点使用瞄准和旋转倍率控制朝向。", _hint);
                 GUILayout.EndHorizontal();
                 continue;
             }
-            GUILayout.Space(124f);
-            GUILayout.Label("X", GUILayout.Width(16f));
+            GUILayout.Space(Px(113f));
+            GUILayout.Label(new GUIContent("X", SomaPanelText.Label("轴向倍率").tooltip), GUILayout.Width(Px(16f)));
             value = NumericField(ctrlId + modePrefix + "_b" + i + "_x", amount.AxisX,
-                0f, FleshParameterRanges.AxisScaleMax, 52f);
+                0f, FleshParameterRanges.AxisScaleMax, 58f, "轴向倍率");
             changed |= Mathf.Abs(value - amount.AxisX) > 0.00001f;
             amount.AxisX = value;
-            GUILayout.Label("Y", GUILayout.Width(16f));
+            GUILayout.Label(new GUIContent("Y", SomaPanelText.Label("轴向倍率").tooltip), GUILayout.Width(Px(16f)));
             value = NumericField(ctrlId + modePrefix + "_b" + i + "_y", amount.AxisY,
-                0f, FleshParameterRanges.AxisScaleMax, 52f);
+                0f, FleshParameterRanges.AxisScaleMax, 58f, "轴向倍率");
             changed |= Mathf.Abs(value - amount.AxisY) > 0.00001f;
             amount.AxisY = value;
-            GUILayout.Label("Z", GUILayout.Width(16f));
+            GUILayout.Label(new GUIContent("Z", SomaPanelText.Label("轴向倍率").tooltip), GUILayout.Width(Px(16f)));
             value = NumericField(ctrlId + modePrefix + "_b" + i + "_z", amount.AxisZ,
-                0f, FleshParameterRanges.AxisScaleMax, 52f);
+                0f, FleshParameterRanges.AxisScaleMax, 58f, "轴向倍率");
             changed |= Mathf.Abs(value - amount.AxisZ) > 0.00001f;
             amount.AxisZ = value;
             GUILayout.EndHorizontal();
@@ -1398,33 +1476,33 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         return changed;
     }
 
-    private float NumericSlider(string id, float value, float min, float max, string label, bool fineNearZero = false)
+    private float NumericSlider(string id, float value, float min, float max, string label, bool fineNearZero = false, string helpKey = null)
     {
         GUILayout.BeginHorizontal();
+        GUIContent info = SomaPanelText.Numeric(label, helpKey, min, max);
         if (label.Length > 0)
         {
-            GUILayout.Label(label, GUILayout.Width(80f));
+            GUILayout.Label(info, GUILayout.Width(Px(108f)));
         }
         float position = Mathf.InverseLerp(min, max, value);
         if (fineNearZero) position = Mathf.Sqrt(position);
-        Rect bounds = GUILayoutUtility.GetRect(42f, 21f, GUILayout.ExpandWidth(true));
-        if (Event.current.type == EventType.Repaint)
-        {
-            Rect rail = new Rect(bounds.x + 7f, bounds.center.y - 2f, Mathf.Max(0f, bounds.width - 14f), 4f);
-            GUI.DrawTexture(rail, _trackBase);
-            rail.width *= position;
-            if (rail.width > 0f) GUI.DrawTexture(rail, _trackFill);
-        }
-        float next = GUI.HorizontalSlider(bounds, position, 0f, 1f, _slider, _thumb);
+        Rect bounds = GUILayoutUtility.GetRect(Px(42), SomaPanelTheme.Row, GUILayout.ExpandWidth(true));
+        float next = SomaPanelTheme.Slider(bounds, position, 0f, 1f);
         float sliderValue = next == position ? value : Mathf.Lerp(min, max, fineNearZero ? next * next : next);
-        float result = NumericCore(id, value, min, max, 72f, sliderValue, true);
+        float fieldWidth = max <= FleshParameterRanges.NativeGravityMax ? 108f : 90f;
+        float result = NumericCore(id, value, min, max, label.Length == 0 ? 58f : fieldWidth, sliderValue, true);
+        NoteHover(bounds, info.tooltip);
+        NoteHover(GUILayoutUtility.GetLastRect(), info.tooltip);
         GUILayout.EndHorizontal();
+        if (label.Length > 0) GUILayout.Space(Px(3));
         return result;
     }
 
-    private float NumericField(string id, float value, float min, float max, float width)
+    private float NumericField(string id, float value, float min, float max, float width, string helpKey)
     {
-        return NumericCore(id, value, min, max, width, value, false);
+        float result = NumericCore(id, value, min, max, width, value, false);
+        NoteHover(GUILayoutUtility.GetLastRect(), SomaPanelText.Numeric(helpKey, null, min, max).tooltip);
+        return result;
     }
 
     private float NumericCore(string id, float value, float min, float max, float width,
@@ -1442,7 +1520,7 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
             last != value || sliderMoved)
             buffer = value.ToString(format, CultureInfo.InvariantCulture);
         GUI.SetNextControlName(id);
-        string text = GUILayout.TextField(buffer, GUILayout.Width(width));
+        string text = GUILayout.TextField(buffer, _number, GUILayout.Width(Px(width)));
         bool focused = GUI.GetNameOfFocusedControl() == id;
         float parsed;
         if (focused && text != buffer &&
@@ -1482,7 +1560,7 @@ public class ThighPhysicsControllerPlugin : BaseUnityPlugin
         text = text.Replace('\\', '_').Replace('/', '_').Trim();
         if (text.Length == 0)
         {
-            return "MyPreset.xml";
+            return "我的预设.xml";
         }
         if (!text.EndsWith(".xml", StringComparison.OrdinalIgnoreCase))
         {

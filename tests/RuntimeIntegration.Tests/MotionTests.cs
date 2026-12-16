@@ -9,7 +9,13 @@ internal static partial class Program
         Run("native catch-up preserves particle history in world space", NativeHistory);
         Run("pause, hitch and teleport clear stale motion", TimeDiscontinuities);
         Run("native MMD response scales motion at unchanged damping", NativeDanceResponse);
+        Run("native display stays continuous across 60 Hz and catch-up steps", NativeDisplayCadence);
+        Run("smooth native display preserves physics and resets on pose changes", NativePoseDisplay);
         Run("thigh moves through rest after a dance stop", ThighStopRebound);
+        Run("medium thigh follows held animation at 30, 60, and 120 Hz", HeldThighCadence);
+        Run("thigh rejects a single-frame glitch but follows a sustained move", ThighPartialStep);
+        Run("medium thigh decelerates after a stop and preserves gravity", MediumThighReturn);
+        Run("thigh interpolation preserves velocity across clipped ticks", ThighContinuity);
         Run("landing impulse survives a partial simulation tick", SubframeLanding);
         Run("MMD belly response preserves accents across the high range", BellyDanceResponse);
         Run("belly motion remains visible across all dance levels", BellyPresetMotion);

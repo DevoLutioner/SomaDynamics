@@ -9,6 +9,7 @@ namespace ExtensibleSaveFormat
 {
     public sealed class PluginData
     {
+        public int version;
         public Dictionary<string, object> data = new Dictionary<string, object>();
     }
 }
@@ -26,6 +27,7 @@ namespace UnityEngine
     public class Object
     {
         public string name;
+        public static implicit operator bool(Object value) { return value != null; }
         public int GetInstanceID() { return GetHashCode(); }
         public static void Destroy(Object value)
         {
@@ -221,6 +223,14 @@ namespace UnityEngine.Profiling
     }
 }
 
+namespace BepInEx.Bootstrap
+{
+    internal static class Chainloader
+    {
+        internal static readonly Dictionary<string, object> PluginInfos = new Dictionary<string, object>();
+    }
+}
+
 namespace KKAPI
 {
     public enum GameMode { Studio }
@@ -233,6 +243,7 @@ namespace KKAPI.Chara
         public ChaControl ChaControl;
         public ExtensibleSaveFormat.PluginData TestCardData;
         protected ExtensibleSaveFormat.PluginData GetExtendedData() { return TestCardData; }
+        protected ExtensibleSaveFormat.PluginData GetExtendedData(bool getFromLoadedChara) { return TestCardData; }
         protected void SetExtendedData(ExtensibleSaveFormat.PluginData data) { TestCardData = data; }
         protected virtual void OnReload(KKAPI.GameMode mode, bool maintainState) { }
         protected virtual void OnCardBeingSaved(KKAPI.GameMode mode) { }
@@ -253,7 +264,13 @@ public sealed class ChaControl : ChaInfo
     public BustSoft bustSoft;
     public BustGravity bustGravity;
 }
-public sealed class ChaFile { public ChaFileParameter parameter = new ChaFileParameter(); }
+public sealed class ChaFile
+{
+    public ChaFileParameter parameter = new ChaFileParameter();
+    public byte[] Looks = new byte[] { 7, 34, 2 };
+    public byte[] GetCustomBytes() => Looks;
+    public byte[] GetParameterBytes() => System.Text.Encoding.UTF8.GetBytes(parameter.fullname + "/" + parameter.sex + "/" + parameter.personality);
+}
 public sealed class ChaFileParameter { public string fullname = "Test"; public byte sex = 1; public int personality; }
 public sealed class ChaFileStatus { public int coordinateType; public byte[] clothesState = new byte[3]; }
 public sealed class BustSoft { }
@@ -307,6 +324,7 @@ namespace ThighPhysicsController
         public static readonly ConfigValue<string> PresetDirectory = new ConfigValue<string>(System.IO.Path.GetTempPath());
         public static readonly List<ThighController> Controllers = new List<ThighController>();
         public static readonly Dictionary<string, FleshProfile> MemoryProfiles = new Dictionary<string, FleshProfile>();
+        public static readonly ConfigValue<bool> AutoResetPoseOnStudioChange = new ConfigValue<bool>(true);
         public static readonly ConfigValue<bool> AutoFixSpringDrift = new ConfigValue<bool>(true);
         public static readonly ConfigValue<bool> DebugCollectMetrics = new ConfigValue<bool>(false);
         public static readonly ConfigValue<bool> DebugLogFlesh = new ConfigValue<bool>(false);

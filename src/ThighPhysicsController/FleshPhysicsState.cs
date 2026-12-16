@@ -9,6 +9,9 @@ internal sealed class FleshBone
     public Transform Bone;
     public Transform Parent;
     public Transform AimChild;
+    public FleshBone Next;
+    public FleshLegPose Leg;
+    public FleshLegLayer LegLayer;
     public Vector3 RestDirLocal;
     public Vector3 PristineLocal;
     public Quaternion PristineRot;
@@ -46,6 +49,7 @@ internal sealed class FleshBone
 /// <summary>Mutable Verlet state owned by the chain solver for one flesh bone.</summary>
 internal sealed class ChainParticle
 {
+    public FleshBone LegBone;
     public Transform Bone;
     public Transform ParentBone;
     public float RestLength;
@@ -55,8 +59,8 @@ internal sealed class ChainParticle
     public float PreviousDt = 1f / 60f;
     public Vector3 LastAppliedLocal;
     public Vector3 PreviousFrameBase;
-    public Vector3 FrameVelocity, PendingThighImpulse;
-    public float FrameDuration;
+    public Vector3 ThighTravel, PreviousThighTravel, ThighHistory;
+    public bool HasThighTravel;
     public Vector3 FrameBase;
     public Vector3 SimBase;
     public Vector3 PreviousOutput;
@@ -76,6 +80,7 @@ internal sealed class ChainParticle
 /// <summary>One anchored left, right, or unpaired chain.</summary>
 internal sealed class SideChain
 {
+    public FleshLegPose Leg;
     public Transform Anchor;
     public Vector3 PrevAnchorPos;
     public Quaternion PrevAnchorRot;

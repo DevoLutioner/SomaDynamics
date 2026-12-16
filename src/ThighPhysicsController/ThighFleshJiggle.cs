@@ -7,14 +7,18 @@ using static ThighPhysicsController.FleshSafetyGuard;
 namespace ThighPhysicsController;
 
 /// <summary>
-/// Drives the five thigh flesh bones per side.
+/// Drives the configured soft-tissue bones for one body region.
 /// Two modes:
 /// - Spring mode (default): acceleration + angular velocity driven offsets in character local space.
 /// - Chain mode ("Game DynamicBone chain physics"): a port of the game's DynamicBone_Ver02
 ///   chain-particle algorithm (root particle follows the anchor bone, child particles use
 ///   spring + length constraints, anchor movement drives the chain).
 /// </summary>
+#if SOMA_KK
+[DefaultExecutionOrder(31999)]
+#else
 [DefaultExecutionOrder(30000)]
+#endif
 public sealed partial class ThighFleshJiggle : MonoBehaviour
 {
     public FleshPartId PartId { get; private set; }
@@ -82,6 +86,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
 
     private void RebuildSkeleton()
     {
+        ReleaseLegLayer();
         FleshPartDef def = FleshPartDef.Get(_partId);
         _runtimeStatusLogged = false;
         _lastGamePhysics = ParamsRef != null && ParamsRef.GamePhysics;
@@ -135,6 +140,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             if (current != null && next != null && next.Bone != null)
             {
                 current.AimChild = next.Bone;
+                current.Next = next;
                 current.RestDirLocal = current.Bone.InverseTransformDirection(
                     next.Bone.position - current.Bone.position);
             }
@@ -173,6 +179,8 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         }
         SideChain chain = new SideChain();
         chain.Anchor = anchor;
+        if (_partId == FleshPartId.Thigh)
+            chain.Leg = new FleshLegPose(anchor, FindBone("cf_j_leg01_" + side), FindBone("cf_j_leg03_" + side));
         chain.SimAnchorPos = chain.PrevAnchorPos = anchor.position;
         chain.SimAnchorRot = chain.PrevAnchorRot = anchor.rotation;
         for (int i = 0; i < chainDef.BoneNameTemplates.Length; i++)
@@ -184,6 +192,16 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             }
             ChainParticle particle = new ChainParticle();
             particle.Bone = bone;
+            if (chain.Leg != null)
+            {
+                for (int n = 0; n < _bones.Count; n++)
+                    if (_bones[n].Bone == bone)
+                    {
+                        particle.LegBone = _bones[n];
+                        _bones[n].Leg = chain.Leg;
+                        break;
+                    }
+            }
             particle.ParentBone = bone.parent;
             particle.BoneIndex = chainDef.BoneIndexes[i];
             FleshStateReset.Chain(particle);
@@ -199,8 +217,52 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         }
     }
 
+    // Give the clean animation locals back before the next animation / IK pass.
+    // Explicit events and manual ticks can happen between Updates, so release is
+    // idempotent and also runs on every ownership boundary.
+    private void Update()
+    {
+        if (Time.deltaTime > 0f) ReleaseLegLayer();
+    }
+    private void OnDisable() => ReleaseLegLayer();
+
+    private void ReleaseLegLayer()
+    {
+        if (_partId != FleshPartId.Thigh) return;
+        for (int i = 0; i < _bones.Count; i++)
+            _bones[i].LegLayer.Release(_bones[i].Bone);
+    }
+
+    internal bool ReleaseForBaseline(Transform target)
+    {
+        if (_partId != FleshPartId.Thigh) return false;
+        for (int i = 0; i < _bones.Count; i++)
+        {
+            var item = _bones[i];
+            if (!ReferenceEquals(item.Bone, target)) continue;
+            item.LegLayer.Release(item.Bone);
+            return true;
+        }
+        return false;
+    }
+
+    private void ReanchorLeg()
+    {
+        ReleaseLegLayer();
+        _stepRemainder = 0d;
+        for (int i = 0; i < _chains.Count; i++) ReanchorWholeChain(_chains[i]);
+        for (int i = 0; i < _bones.Count; i++)
+        {
+            FleshBone b = _bones[i];
+            if (!b.Bone) continue;
+            b.AnimatedRotLocal = b.LastSetRotLocal = b.Bone.localRotation;
+            FleshStateReset.Spring(b, b.Bone.localPosition);
+        }
+    }
+
     public void ResetState()
     {
+        ReleaseLegLayer();
         ResetMetricWindow();
         ResetPerformanceWindow();
         _metricWarmupRemaining = 2f;
@@ -219,6 +281,9 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         for (int i = 0; i < _bones.Count; i++)
         {
             FleshBone bone = _bones[i];
+            if (!bone.Bone) continue;
+            if (_partId == FleshPartId.Thigh)
+                bone.AnimatedRotLocal = bone.LastSetRotLocal = bone.Bone.localRotation;
             // Note: PristineLocal/PristineRot are intentionally NOT re-captured here.
             // They are the card-default pose recorded when the bone was first added, so
             // Clear shape keeps working after switching chain/spring modes.
@@ -228,6 +293,13 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
 
     public void ClearDeformation()
     {
+        if (_partId == FleshPartId.Thigh)
+        {
+            // The live base can be an authored local from the current FK pose.
+            // The initial card pose is only a last resort for corrupt transforms.
+            ReanchorLeg();
+            return;
+        }
         for (int i = 0; i < _bones.Count; i++)
         {
             FleshBone bone = _bones[i];
@@ -263,16 +335,16 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
     /// </summary>
     public void PrepareForExternalPoseChange(int settleFrames)
     {
-        if (ParamsRef == null || !ParamsRef.GamePhysics)
+        if (ParamsRef == null || (!ParamsRef.GamePhysics && _partId != FleshPartId.Thigh))
         {
-            // Spring mode already has its own drift/re-anchor path. Preserve its
-            // established transition behaviour; this fix is deliberately Chain-only.
+            // Non-leg Spring mode already has its own drift/re-anchor path. Preserve its
+            // established transition behaviour.
             RestorePoseAndResetState();
             return;
         }
 
         RemoveOwnedChainDeformation();
-        _shapeRebasePending = false;
+        if (_partId != FleshPartId.Thigh) _shapeRebasePending = false;
         _chainPoseSettleActive = true;
         _chainPoseSettleMinFrames = Math.Max(2, settleFrames);
         _chainPoseSettleTimeoutFrames = Math.Max(12, settleFrames + 8);
@@ -331,6 +403,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
 
     private void RemoveOwnedChainDeformation()
     {
+        if (_partId == FleshPartId.Thigh) { ReanchorLeg(); return; }
         if (!_chainsBuilt || _chains.Count == 0)
         {
             BuildChains();
@@ -388,6 +461,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
 
     private void RemoveOwnedSpringDeformation()
     {
+        if (_partId == FleshPartId.Thigh) { ReanchorLeg(); return; }
         for (int i = 0; i < _bones.Count; i++)
         {
             FleshBone flesh = _bones[i];
@@ -438,6 +512,9 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         }
 
         bool stable = true;
+        if (_partId == FleshPartId.Thigh)
+            for (int i = 0; i < _chains.Count; i++)
+                if (_chains[i].Leg.Moving) stable = false;
         for (int i = 0; i < _bones.Count; i++)
         {
             FleshBone bone = _bones[i];
@@ -461,7 +538,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         if ((_chainPoseSettleMinFrames <= 0 && _chainPoseStableFrames >= 2) ||
             _chainPoseSettleTimeoutFrames <= 0)
         {
-            if (_shapeRebasePending)
+            if (_shapeRebasePending && (_partId != FleshPartId.Thigh || _chainPoseStableFrames >= 2))
             {
                 // A body-shape edit is a legitimate new rest pose, not drift.
                 for (int i = 0; i < _bones.Count; i++)
@@ -478,8 +555,9 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             }
             // Build after Timeline's LateUpdate-visible pose has settled. The solver
             // intentionally starts next frame so this capture cannot create a spike.
-            BuildChains();
-            for (int i = 0; i < _bones.Count; i++)
+            if (_partId == FleshPartId.Thigh) ReanchorLeg();
+            else BuildChains();
+            for (int i = 0; i < _bones.Count && _partId != FleshPartId.Thigh; i++)
             {
                 FleshBone bone = _bones[i];
                 if (bone != null && bone.Bone != null)
@@ -622,6 +700,8 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
 
     private void LateUpdate()
     {
+        StudioOrder.Prepare();
+        if (Time.deltaTime > 0f) ReleaseLegLayer();
         CheckBones();
         if (!_runtimeStatusLogged && ParamsRef != null)
         {
@@ -651,9 +731,19 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             ResetPerformanceWindow();
         }
         _metricsEnabledLastFrame = collectMetrics;
+        if (_partId == FleshPartId.Thigh)
+        {
+            for (int i = 0; i < _chains.Count; i++)
+            {
+                var leg = _chains[i].Leg;
+                leg.Sample();
+                if (!ThighPhysicsControllerPlugin.AutoResetPoseOnStudioChange.Value)
+                    leg.Discontinuous = false;
+            }
+        }
         bool timelineSpringFallback = FleshSolverMath.ShouldUseTimelineSpringFallback(
             ThighPhysicsControllerPlugin.TimelinePlaybackSpringFallback.Value,
-            ParamsRef.GamePhysics, TimelineConstraintBridge.IsTimelinePlaying());
+            ParamsRef.GamePhysics, StudioOrder.Timeline(ChaControlRef, TimelineConstraintBridge.IsTimelinePlaying()));
         if (timelineSpringFallback && ThighPhysicsControllerPlugin.TimelineSpringFallbackAuto.Value)
         {
             // Auto mode: apply the fallback only to characters actually driven by
@@ -694,6 +784,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             if (_lastGamePhysics)
             {
                 BeginChainModeCapture(2);
+                if (_partId == FleshPartId.Thigh) return;
             }
             else
             {
@@ -790,7 +881,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                 FleshStateReset.Spring(flesh, bone.localPosition);
             }
             Vector3 observed = bone.localPosition;
-            if ((observed - (flesh.BaseLocal + flesh.LastAppliedLocal)).sqrMagnitude > 1e-10f)
+            if (thigh || (observed - (flesh.BaseLocal + flesh.LastAppliedLocal)).sqrMagnitude > 1e-10f)
             {
                 if ((observed - flesh.BaseLocal).sqrMagnitude > 0.005f * 0.005f)
                 {
@@ -800,9 +891,11 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                 }
                 flesh.BaseLocal = observed;
             }
-            if (Quaternion.Angle(bone.localRotation, flesh.LastSetRotLocal) > ExternalRotationThreshold)
+            if (thigh || Quaternion.Angle(bone.localRotation, flesh.LastSetRotLocal) > ExternalRotationThreshold)
                 flesh.AnimatedRotLocal = bone.localRotation;
-            if (ThighPhysicsControllerPlugin.AutoFixSpringDrift.Value &&
+            // For legs the last output has already been removed. An observed
+            // difference is authored motion, not drift towards the card pose.
+            if (!thigh && ThighPhysicsControllerPlugin.AutoFixSpringDrift.Value &&
                 (flesh.BaseLocal - flesh.PristineLocal).sqrMagnitude > 0.005f * 0.005f &&
                 _time - flesh.LastReanchorTime > 1f)
             {
@@ -825,7 +918,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             Vector3 baseWorld = flesh.Bone.position;
             Vector3 baseMove = baseWorld - flesh.FrameBase;
             Vector3 velocity = baseMove / dt;
-            if (amp <= 0f || IsNan(baseWorld) || IsNan(flesh.Offset) || IsNan(flesh.AccelSmoothed) ||
+            if ((flesh.Leg != null && flesh.Leg.Discontinuous) || amp <= 0f || IsNan(baseWorld) || IsNan(flesh.Offset) || IsNan(flesh.AccelSmoothed) ||
                 FleshSolverMath.IsPoseCut(baseMove, flesh.ObservedVelocity, dt, 0.15f))
             {
                 if (amp > 0f) _metricReanchors++;
@@ -900,7 +993,9 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         {
             FleshBone flesh = _bones[i];
             if (!flesh.PhysicsActive) continue;
-            Vector3 world = flesh.Parent.TransformPoint(flesh.BaseLocal) + character.TransformDirection(flesh.LastApplied);
+            Vector3 travel = character.TransformDirection(flesh.LastApplied);
+            if (flesh.Leg != null) travel = flesh.Leg.Protect(travel, flesh.BoneIndex);
+            Vector3 world = flesh.Parent.TransformPoint(flesh.BaseLocal) + travel;
             flesh.Bone.localPosition = flesh.Parent.InverseTransformPoint(world);
             if (belly)
             {
@@ -925,7 +1020,11 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                 if (ParamsRef.Bones.GetRotCalc(flesh.BoneIndex) && flesh.AimChild != null)
                 {
                     Quaternion baseWorldRot = flesh.Parent.rotation * flesh.AnimatedRotLocal;
-                    flesh.Bone.rotation = AimRotation(baseWorldRot, baseWorldRot * flesh.RestDirLocal,
+                    // The calf is attached across a moving hinge. Compare the
+                    // simulated segment with this frame's unmodified segment.
+                    Vector3 rest = thigh && flesh.Next != null
+                        ? flesh.Next.FrameBase - flesh.FrameBase : baseWorldRot * flesh.RestDirLocal;
+                    flesh.Bone.rotation = AimRotation(baseWorldRot, rest,
                         flesh.AimChild.position - flesh.Bone.position, rotAmp);
                 }
                 else
@@ -934,6 +1033,12 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                     tilt = Vector3.ClampMagnitude(tilt * (outputScale * rotAmp / 0.25f), 20f * rotAmp);
                     flesh.Bone.localRotation = flesh.AnimatedRotLocal * Quaternion.Euler(tilt);
                 }
+            }
+            if (flesh.Leg != null)
+            {
+                flesh.Bone.localRotation = flesh.Leg.ProtectRotation(flesh.AnimatedRotLocal,
+                    flesh.Bone.localRotation, flesh.BoneIndex);
+                flesh.LegLayer.Record(flesh.Bone, flesh.Parent, flesh.BaseLocal, flesh.AnimatedRotLocal);
             }
             if (IsBadQuat(flesh.Bone.localRotation)) ResetFleshBoneState(flesh);
             flesh.LastSetRotLocal = flesh.Bone.localRotation;
@@ -991,8 +1096,18 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         float singleReturn = FleshChainSolver.ComputeSingleParticleReturnStrength(parameters, step);
         float thighReturn = thigh ? FleshSpringSolver.ThighReturn(parameters.Elasticity,
             parameters.Stiffness, parameters.JitterFreq) : 0f;
-        if (thigh) retention *= 0.91f;
         Vector3 gravity = new Vector3(0f, -parameters.Gravity * 0.016f, 0f);
+        if (thigh)
+        {
+            // Ease the return as inertia rises. Scale gravity with the restoring
+            // force so the rest displacement (gravity / return) stays unchanged.
+            float blend = Mathf.InverseLerp(0.40f, 0.62f, parameters.Inert);
+            float rate = Mathf.Lerp(1f, 0.67f, blend);
+            thighReturn *= rate;
+            gravity *= rate;
+            retention *= 0.90f;
+            drive *= Mathf.Lerp(1f, 0.70f, blend);
+        }
         Vector3 bellySag = belly ? gravity * ((1f - singleReturn) / Mathf.Max(0.01f, singleReturn)) : Vector3.zero;
         if (belly) gravity = Vector3.zero;
         bool yieldRotations = TimelineConstraintBridge.ShouldYieldChainRotations(character);
@@ -1012,6 +1127,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             Vector3 translation = anchor - chain.PrevAnchorPos;
             Vector3 turnDelta = AngularDelta(chain.PrevAnchorRot, rotation);
             bool cut = PrepareCleanChainBaseFrame(chain) ||
+                (thigh && chain.Leg.Discontinuous) ||
                 FleshSolverMath.IsPoseCut(translation, chain.LastMoveVelocity, dt, FleshSolverMath.ChainTeleportDistance) ||
                 FleshSolverMath.IsPoseCut(turnDelta, chain.LastTurnVelocity, dt, FleshSolverMath.ChainTeleportAngle);
             if (cut) ReanchorWholeChain(chain);
@@ -1031,7 +1147,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                 p.PreviousFrameBase = p.FrameBase;
                 p.FrameBase = p.Bone.position;
                 if (IsNan(p.FrameBase)) { valid = false; break; }
-                if (thigh) AdvanceThighParticle(p, frame, dt, drive, retention, thighReturn, gravity, range);
+                if (thigh) AdvanceThighParticle(p, frame, drive, retention, thighReturn, gravity, range);
             }
             if (!valid) { BuildChains(); break; }
             bool single = chain.Particles.Count == 1;
@@ -1089,26 +1205,43 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         }
     }
 
-    private void AdvanceThighParticle(ChainParticle p, FleshSimulationFrame frame, float dt,
+    private void AdvanceThighParticle(ChainParticle p, FleshSimulationFrame frame,
         float drive, float retention, float restore, Vector3 gravity, float range)
     {
-        Vector3 velocity = (p.FrameBase - p.PreviousFrameBase) / dt;
-        Vector3 acceleration = p.FrameDuration > 0f
-            ? (velocity - p.FrameVelocity) * (2f / (p.FrameDuration + dt)) : Vector3.zero;
-        p.FrameVelocity = velocity;
-        p.FrameDuration = dt;
         if (ParamsRef.ChainBones.GetAmp(p.BoneIndex) <= 0f)
         {
-            p.Output = p.PreviousOutput = p.PendingThighImpulse = Vector3.zero;
+            p.Output = p.PreviousOutput = p.FilterInput = p.ThighHistory = Vector3.zero;
+            p.HasThighTravel = false;
+            p.SimBase = p.FrameBase;
             return;
         }
 
         const float step = FleshSimulationFrame.Step;
-        Vector3 impulse = -Vector3.ClampMagnitude(acceleration, 40f) * (step * step * drive);
-        Vector3 first = frame.FirstTickInput(impulse, ref p.PendingThighImpulse);
         for (int tick = 0; tick < frame.Count; tick++)
+        {
+            // Differentiate the *fixed-clock* pose instead of a variable-length
+            // render frame. Travel already includes dt, so no divisions by dt.
+            Vector3 sample = Vector3.Lerp(p.PreviousFrameBase, p.FrameBase, frame.Fraction(tick));
+            Vector3 travel = sample - p.SimBase;
+            p.SimBase = sample;
+            if (!p.HasThighTravel)
+            {
+                p.PreviousThighTravel = p.ThighTravel = travel;
+                p.HasThighTravel = true;
+            }
+            // Average successive velocity changes before clipping. This cancels
+            // alternating impulses when a 30 Hz animation holds every other tick.
+            Vector3 delta = (travel - p.PreviousThighTravel) * 0.5f;
+            p.PreviousThighTravel = p.ThighTravel;
+            p.ThighTravel = travel;
+            p.FilterInput = Vector3.Lerp(p.FilterInput, Vector3.ClampMagnitude(delta, 40f * step * step), 0.66f);
+            p.ThighHistory = p.PreviousOutput;
+            // Dissipate extra energy near the travel limit without damping small movements.
+            float excess = Mathf.Clamp01((p.Output.sqrMagnitude / (range * range) - 0.0004f) / 0.0016f);
+            float keep = retention * (1f - 0.20f * excess);
             p.Output = FleshSpringSolver.StepThigh(p.Output, ref p.PreviousOutput,
-                (tick == 0 ? first : impulse) + gravity, retention, restore, 0.05f * range);
+                gravity - p.FilterInput * drive, keep, restore, 0.05f * range);
+        }
     }
 
     private void WriteChainOutputs(SideChain chain, Transform character, float alpha,
@@ -1117,18 +1250,25 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         bool single = chain.Particles.Count == 1;
         bool thigh = _partId == FleshPartId.Thigh;
         bool belly = _partId == FleshPartId.Belly;
+        Quaternion toBody = thigh ? Quaternion.Inverse(character.rotation) : Quaternion.identity;
         Vector3 bellyRestWorld = Vector3.zero;
         for (int j = 0; j < chain.Particles.Count; j++)
         {
             ChainParticle p = chain.Particles[j];
             float amp = ParamsRef.ChainBones.GetAmp(p.BoneIndex);
-            Vector3 output = Vector3.Lerp(p.PreviousOutput, p.Output, alpha);
-            Vector3 local = character.InverseTransformDirection(belly ? output + bellySag : output);
             Vector3 axes = ParamsRef.ChainBones.GetAxis(p.BoneIndex);
-            local = Vector3.Scale(local, axes) * (amp * weight);
             float distal = !single && p.BoneIndex == _distalIndex ? 0.6f : 1f;
             float limit = (0.02f + 0.01f * amp) * distal * range;
-            if (thigh && p.BoneIndex == 0) limit *= 0.55f;
+            if (thigh)
+            {
+                if (p.BoneIndex == 0) limit *= 0.55f;
+                Vector3 bounded = FleshChainSolver.InterpolateThigh(p, alpha, toBody, axes * (amp * weight), limit);
+                p.VisibleOffset = chain.Leg.Protect(character.TransformDirection(bounded), p.BoneIndex);
+                continue;
+            }
+            Vector3 output = Vector3.Lerp(p.PreviousOutput, p.Output, alpha);
+            Vector3 local = character.InverseTransformDirection(belly ? output + bellySag : output);
+            local = Vector3.Scale(local, axes) * (amp * weight);
             p.VisibleOffset = character.TransformDirection(Vector3.ClampMagnitude(local, limit));
             if (belly)
             {
@@ -1177,9 +1317,11 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                     Vector3 tilt = new Vector3(offset.z, 0f, -offset.x) * (400f * rotAmp);
                     p.Bone.localRotation = p.BaseRotLocal * Quaternion.Euler(Vector3.ClampMagnitude(tilt, 20f * rotAmp));
                 }
+                if (thigh) p.Bone.localRotation = chain.Leg.ProtectRotation(p.BaseRotLocal, p.Bone.localRotation, p.BoneIndex);
                 p.LastAppliedRotLocal = Quaternion.Inverse(p.BaseRotLocal) * p.Bone.localRotation;
             }
             if (IsNan(p.Bone.localPosition) || IsBadQuat(p.Bone.localRotation)) ResetChainParticle(p);
+            else if (p.LegBone != null) p.LegBone.LegLayer.Record(p.Bone, parent, p.BaseLocal, p.BaseRotLocal);
         }
     }
 
@@ -1211,7 +1353,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                 continue;
             }
             Vector3 expectedLocal = particle.BaseLocal + particle.LastAppliedLocal;
-            if ((particle.Bone.localPosition - expectedLocal).sqrMagnitude > 0.000001f)
+            if (particle.LegBone != null || (particle.Bone.localPosition - expectedLocal).sqrMagnitude > 0.000001f)
             {
                 Vector3 incomingLocal = particle.Bone.localPosition;
                 if ((incomingLocal - particle.BaseLocal).sqrMagnitude >
@@ -1243,7 +1385,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                 particle.Bone.localPosition = particle.BaseLocal;
             }
             Quaternion expectedRot = particle.BaseRotLocal * particle.LastAppliedRotLocal;
-            if (Quaternion.Angle(particle.Bone.localRotation, expectedRot) >
+            if (particle.LegBone != null || Quaternion.Angle(particle.Bone.localRotation, expectedRot) >
                 ExternalRotationThreshold)
             {
                 Quaternion incomingRot = particle.Bone.localRotation;
