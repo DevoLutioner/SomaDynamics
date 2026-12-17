@@ -1,5 +1,7 @@
 # Soma Dynamics｜形体动力学控制器 v2.3.0.19
 
+**本地修复候选版 2.3.0.19+editorfix.nosf，已剥离内嵌 SF。** KKPE 和 ABMX 记录上臂、大腿骨骼原值时会排除 Soma 的物理偏移。修复用于预防后续累积，无法自动辨别旧存档中已经写入的偏移。插件版本号保持 2.3.0.19，可通过 DLL 的产品版本识别修复版。
+
 Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）的统一形体
 物理控制器，分别提供匹配游戏的安装包，管理大腿、手臂、腹部、胸部和臀部。
 界面以少量感知参数为主，同时保留逐骨高级调节。

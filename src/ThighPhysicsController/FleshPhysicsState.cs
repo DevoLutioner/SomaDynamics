@@ -11,7 +11,7 @@ internal sealed class FleshBone
     public Transform AimChild;
     public FleshBone Next;
     public FleshLegPose Leg;
-    public FleshLegLayer LegLayer;
+    public FleshLocalLayer Layer;
     public Vector3 RestDirLocal;
     public Vector3 PristineLocal;
     public Quaternion PristineRot;
@@ -49,7 +49,7 @@ internal sealed class FleshBone
 /// <summary>Mutable Verlet state owned by the chain solver for one flesh bone.</summary>
 internal sealed class ChainParticle
 {
-    public FleshBone LegBone;
+    public FleshBone LimbBone;
     public Transform Bone;
     public Transform ParentBone;
     public float RestLength;

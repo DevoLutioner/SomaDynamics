@@ -40,7 +40,8 @@ internal static partial class Program
         Run("Spring aims from the live flexed leg, not the straight leg", FlexedSpring);
         Run("Repeated resets and solver handoff never absorb gravity", ResetLayer);
         Run("Leg clear preserves current pose and sub-degree external writes", PreserveLegPose);
-        Run("End-frame ABMX capture releases only the requested leg bone", EndFrameLegBaseline);
+        Run("ABMX captures the clean leg pose without moving it", EndFrameLegBaseline);
+        Run("Editor originals survive repeated arm edits and solver changes", ArmEditorSnapshots);
         Run("Deep knee flexion bounds axial travel and leaves transverse motion at both scales", LegFlexionEnvelope);
         Run("Moving shape refresh never latches an intermediate scale", MovingShape);
         Run("delayed skeleton can recover on explicit reset", DelayedSkeleton);

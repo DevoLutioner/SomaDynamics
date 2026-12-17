@@ -1,5 +1,13 @@
 # Soma Dynamics｜形体动力学控制器 开发交接文档
 
+## 四肢改骨兼容性 · 2.3.0.19+editorfix.nosf
+
+此分支已剥离内嵌 SF。Spring 与 Chain 在 FleshLocalLayer 中记录每根受控骨的实际输入和写回值。读取时按轴核对位置，按等价四元数核对旋转，发生重挂接时放弃旧记录。退出解算或切换模式时只撤回仍由 Soma 持有的输出。
+
+Interop/EditorPose.cs 在可选编辑器的目标方法内替换局部变换读取。ABMX 覆盖 CollectBaseline 与可用的 CollectPartialBaseline。PE 覆盖新旧版本的 SetBone、Write、读值、面板及 XML 加载路径。不要全局修改 Transform 或在每次读取时写回骨骼。
+
+运行 tools/Test-FleshRuntimeIntegration.ps1 验证多轮还原、微调、切换模式和重挂接。实机回归需在物理已写入的帧末测试。使用同一角色分别开启 Chain 和 Spring，先用 ABMX 调整右上臂 03 的旋转与缩放，再用 PE 编辑左上臂 02 和右大腿 02。各做三轮，每次写入后等待 60 帧，还原后等待 85 帧，最后再等 125 帧。记录编辑器保存值与当帧输入之差，以及还原后的输入与初态之差，同时确认编辑和物理输出实际生效。
+
 ## 这是什么
 
 BepInEx 5 插件。大腿、手臂、腹部使用自定义 Spring / Chain；胸部、臀部管理游戏原生
