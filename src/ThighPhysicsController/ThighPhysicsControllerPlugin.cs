@@ -17,7 +17,7 @@ using static ThighPhysicsController.SomaPanelUnits;
 namespace ThighPhysicsController;
 
 [BepInDependency("marco.kkapi")]
-[BepInPlugin("codex.koikatumanager.thighphysicscontroller", "Soma Dynamics", "2.3.0.19")]
+[BepInPlugin("codex.koikatumanager.thighphysicscontroller", "Soma Dynamics", "2.3.0.20")]
 [DefaultExecutionOrder(-1000)]
 public partial class ThighPhysicsControllerPlugin : BaseUnityPlugin
 {

@@ -1,6 +1,6 @@
 # Soma Dynamics｜形体动力学控制器 开发交接文档
 
-## 四肢改骨兼容性 · 2.3.0.19+editorfix.nosf
+## 四肢改骨兼容性 · 2.3.0.20
 
 此分支已剥离内嵌 SF。Spring 与 Chain 在 FleshLocalLayer 中记录每根受控骨的实际输入和写回值。读取时按轴核对位置，按等价四元数核对旋转，发生重挂接时放弃旧记录。退出解算或切换模式时只撤回仍由 Soma 持有的输出。
 
@@ -42,9 +42,9 @@ FleshPhysicsController\
 ├─ tests\AssemblyCompatibility.Tests\  检查 DLL 的游戏与 Unity 类型引用
 ├─ tools\Summarize-FleshPerformance.ps1  按部位/求解器汇总 CPU 微秒基线
 ├─ tools\Build-ThighPhysicsController.ps1  构建 + 打包 + SHA-256
-├─ packaging\SomaDynamics_2.3.0.19\ 发行目录（含 README.zh-CN.md、CHANGELOG.md）
-├─ packaging\SomaDynamics_2.3.0.19.zip + .sha256
-├─ packaging\SomaDynamics_KKS_2.3.0.19.zip + .sha256
+├─ packaging\SomaDynamics_2.3.0.20\ 发行目录（含 README.zh-CN.md、CHANGELOG.md）
+├─ packaging\SomaDynamics_2.3.0.20.zip + .sha256
+├─ packaging\SomaDynamics_KKS_2.3.0.20.zip + .sha256
 ├─ README.md                        用户/功能说明
 ├─ CHANGELOG.md                     更新日志
 └─ DEVELOPMENT.md                   本文档
@@ -53,14 +53,14 @@ FleshPhysicsController\
 ## 关键标识（不要乱改）
 
 - GUID：`codex.koikatumanager.thighphysicscontroller`（旧卡数据兼容，不能变）
-- 插件版本：2.3.0.19（`BepInPlugin`，Git 标签 `v2.3.0.19`）
+- 插件版本：2.3.0.20（`BepInPlugin`，Git 标签 `v2.3.0.20`）
 - 显示名：Soma Dynamics（中文名“形体动力学控制器”）
 - 卡片数据版本：61（v60 为已移除的胸臀实验 Spring；v54 为已归档坏版本）
 - XML 版本：5
 - 依赖：BepInEx 5、0Harmony；KK 使用 KKAPI 与 ExtensibleSaveFormat，KKS 使用 KKSAPI 与
   KKS_ExtensibleSaveFormat。两版角色 API 的依赖 GUID 都是 `marco.kkapi`（不限制最低版本）。
 
-## 2.3.0.19 运行边界
+## 2.3.0.20 运行边界
 
 - 两端共用五部位物理、卡片与 XML 模型。SomaCardSelection 按外观和角色参数匹配副本。SomaCardEdits 仅提交身体参数，保留未知数据。仅含 `surface_*` 或 `bp_dynamic_by_clothing` 的旧卡仍可应用默认物理预设。
 - 包内不含 SoftFlesh 求解器、衣物网格、接触轨道或相机回调。构建检查会拒绝这些组件和错误游戏的程序集。
@@ -114,8 +114,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Build-ThighPhysicsCo
 汇总脚本分析。旧 Mono 不提供精确的逐线程分配计数，因此不能把观测到的零堆增量表述为
 “绝对零分配”。
 
-产物分别为 `packaging\SomaDynamics_2.3.0.19\` 和
-`packaging\SomaDynamics_KKS_2.3.0.19\`，并生成各自的 ZIP 与 SHA-256。
+产物分别为 `packaging\SomaDynamics_2.3.0.20\` 和
+`packaging\SomaDynamics_KKS_2.3.0.20\`，并生成各自的 ZIP 与 SHA-256。
 
 ## 安装与测试
 
@@ -130,7 +130,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Build-ThighPhysicsCo
 ## 日志格式速查
 
 ```text
-Loading [Soma Dynamics 2.3.0.19]
+Loading [Soma Dynamics 2.3.0.20]
 Flesh physics initialized: bones=8 part=Thigh
 Flesh physics initialized: bones=6 part=Arm
 Flesh physics initialized: bones=2 part=Belly

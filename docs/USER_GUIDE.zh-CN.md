@@ -1,9 +1,13 @@
-# Soma Dynamics 2.3.0.19 使用教程
+# Soma Dynamics 2.3.0.20 使用教程
 
 本文适用于 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）的 BepInEx 5 环境，
 以及 CharaStudio 中使用 MMD Director 的场景。安装包须与游戏匹配。
 Soma Dynamics 管理角色形体物理；配套的
 MMD DynamicBone Stabilizer 专门稳定 MMD 播放时的头发、衣摆、饰品和裙骨碰撞。
+
+### 使用 KKPE、KKSPE 和 ABMX 改骨
+
+2.3.0.20 起，编辑上臂或大腿时可以保留 Soma 物理。编辑器记录还原值时会排除 Soma 当前施加的位移与旋转。旧场景中已经保存的偏移无法自动区分，请先保留副本，必要时对照改骨前的场景校正。
 
 ## 1. 两个插件分别负责什么
 
@@ -83,17 +87,17 @@ DLL。如果这些文件已经是 `.disabled`，无需继续处理。
 
 ### 先选择匹配游戏的安装包
 
-| 游戏 | Soma Dynamics 2.3.0.19 安装包 | 依赖 |
+| 游戏 | Soma Dynamics 2.3.0.20 安装包 | 依赖 |
 | --- | --- | --- |
-| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.3.0.19.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
-| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.3.0.19.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
+| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.3.0.20.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
+| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.3.0.20.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
 
 两版的 DLL 都叫 `ThighPhysicsController.dll`，沿用同一插件 GUID 与卡片扩展数据格式。
 请按 ZIP 文件名选择；将 KK 的 ZIP 或 DLL 改名为 KKS 不能使其在 KKS 加载。
 
 ### 安装 Soma Dynamics
 
-1. 从 [发布页](https://github.com/DevoLutioner/SomaDynamics/releases/tag/v2.3.0.19) 下载对应游戏的 ZIP。
+1. 从 [发布页](https://github.com/DevoLutioner/SomaDynamics/releases/tag/v2.3.0.20) 下载对应游戏的 ZIP。
 2. 打开压缩包，确认最外层直接包含 `BepInEx` 文件夹。
 3. 将 `BepInEx` 合并到对应游戏根目录，也就是包含 `Koikatu.exe` 或
    `KoikatsuSunshine.exe` 以及 `CharaStudio.exe` 的目录。
@@ -136,7 +140,7 @@ Studio 默认优先显示女性角色。点击当前角色名可切换人物。�
 启动日志位于 `BepInEx/LogOutput.log`。正常加载时可搜索：
 
 ```text
-Loading [Soma Dynamics 2.3.0.19]
+Loading [Soma Dynamics 2.3.0.20]
 Loading [MMD DynamicBone Stabilizer 1.2.1]
 MMD DynamicBone stabilization active
 ```
@@ -262,7 +266,7 @@ BepInEx/config/codex.koikatu.mmddynamicbonestabilizer.cfg
 ### KKS 提示脚本无法实例化
 
 若日志出现 `ThighPhysicsController.ThighPhysicsControllerPlugin could not be instantiated`
-或相近提示，先确认安装的是 `SomaDynamics_KKS_2.3.0.19.zip`。原 1.0.3.10 发行中的
+或相近提示，先确认安装的是 `SomaDynamics_KKS_2.3.0.20.zip`。原 1.0.3.10 发行中的
 `SomaDynamics_1.0.3.10.zip` 是 KK 构建，误装到 KKS 会触发此问题（Issue #15）。
 
 关闭 KKS 和 Studio，用 KKS 包覆盖同路径 DLL，并确认 `KKSAPI.dll` 与
