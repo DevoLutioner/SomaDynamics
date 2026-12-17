@@ -636,15 +636,16 @@ public sealed partial class ThighController : CharaCustomFunctionController
         else if (nativeDue) ApplyNativeBody();
     }
 
-    internal bool ReleaseLegForBaseline(Transform target)
+    internal FleshBone FindEditorBone(Transform target)
     {
         for (int i = 0; i < _flesh.Count; i++)
         {
             var jiggle = _flesh[i];
-            if (jiggle && jiggle.PartId == FleshPartId.Thigh && jiggle.ReleaseForBaseline(target))
-                return true;
+            if (!jiggle) continue;
+            FleshBone bone = jiggle.FindEditorBone(target);
+            if (bone != null) return bone;
         }
-        return false;
+        return null;
     }
 
     internal void CalibrateLegPose()

@@ -17,7 +17,7 @@ using static ThighPhysicsController.SomaPanelUnits;
 namespace ThighPhysicsController;
 
 [BepInDependency("marco.kkapi")]
-[BepInPlugin("codex.koikatumanager.thighphysicscontroller", "Soma Dynamics", "2.3.0.19")]
+[BepInPlugin("codex.koikatumanager.thighphysicscontroller", "Soma Dynamics", "2.3.0.20")]
 [DefaultExecutionOrder(-1000)]
 public partial class ThighPhysicsControllerPlugin : BaseUnityPlugin
 {
@@ -196,59 +196,11 @@ public partial class ThighPhysicsControllerPlugin : BaseUnityPlugin
         }
     }
 
-    // KKABMX can collect a baseline at end-of-frame, after the 30000-order
-    // leg solver. Its next IK reload would replay Soma's offset as an edit.
-    // Only withdraw the addressed bone's own layer. Do not touch modifiers,
-    // rig helper bones, or the per-frame ABMX Apply / Reset paths.
-    private void InstallLegBaselineBridge()
-    {
-        if (_harmony == null) return;
-        try
-        {
-            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
-            {
-                Type type = assembly.GetType("KKABMX.Core.BoneModifier", false)
-                         ?? assembly.GetType("KKSABMX.Core.BoneModifier", false);
-                if (type == null) continue;
-                const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-                FieldInfo target = type.GetField("_boneTransform", flags);
-                if (target == null || target.FieldType != typeof(Transform)) continue;
-                var prefix = new HarmonyMethod(typeof(ThighPhysicsControllerPlugin),
-                    nameof(BeforeLegBaseline)) { priority = Priority.First };
-                int patched = 0;
-                foreach (string name in new[] { "CollectBaseline", "CollectPartialBaseline" })
-                {
-                    MethodInfo method = type.GetMethod(name, flags, null, Type.EmptyTypes, null);
-                    if (method == null || method.ReturnType != typeof(void)) continue;
-                    _harmony.Patch(method, prefix: prefix);
-                    patched++;
-                }
-                Logger.LogInfo("Soma leg baseline hooks on " + assembly.GetName().Name + ": " + patched);
-                return;
-            }
-        }
-        catch (Exception ex)
-        {
-            Logger.LogWarning("Optional ABMX leg baseline hook unavailable: " + ex.Message);
-        }
-    }
-
-    // Harmony field injection: three prefix underscores + "_boneTransform".
-    private static void BeforeLegBaseline(Transform ____boneTransform)
-    {
-        if (ReferenceEquals(____boneTransform, null)) return;
-        for (int i = 0; i < Controllers.Count; i++)
-        {
-            var controller = Controllers[i];
-            if (controller && controller.ReleaseLegForBaseline(____boneTransform)) return;
-        }
-    }
-
     private void Start()
     {
         StudioOrder.Connect();
         InstallPushupCompatibilityBridge();
-        InstallLegBaselineBridge();
+        EditorPose.Install(_harmony, Logger);
         if (_harmony != null)
         {
             try

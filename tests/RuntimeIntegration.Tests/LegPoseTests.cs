@@ -68,10 +68,13 @@ internal static partial class Program
             Tick(j, 28);
             Vector3 other = l.localPosition;
             Assert((m.localPosition - input).sqrMagnitude > 1e-10f, "fixture has no physical output");
-            Assert(!j.ReleaseForBaseline(k), "touched animation joint");
+            Assert(j.FindEditorBone(k) == null, "touched animation joint");
             m.localPosition = new Vector3(.004f, m.localPosition.y, m.localPosition.z);
-            Assert(j.ReleaseForBaseline(m), "missed tracked leg");
-            var saved = m.localPosition;
+            var owner = j.FindEditorBone(m); Assert(owner != null, "missed tracked leg");
+            var visible = m.localPosition;
+            var saved = owner.Layer.InputPosition(m, visible);
+            Assert((m.localPosition - visible).sqrMagnitude == 0f, "editor read changed the displayed pose");
+            Assert((owner.Layer.InputPosition(m, visible) - saved).sqrMagnitude == 0f, "editor consumed the layer");
             Assert((saved - new Vector3(.004f, input.y, input.z)).magnitude < .000002f, "dirty ABMX baseline");
             Assert((l.localPosition - other).sqrMagnitude < 1e-12f, "unrelated bone was reset");
             Tick(j, 5);
