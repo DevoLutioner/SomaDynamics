@@ -636,6 +636,16 @@ public sealed partial class ThighController : CharaCustomFunctionController
         else if (nativeDue) ApplyNativeBody();
     }
 
+    internal void ReleasePhysicsLayer()
+    {
+        for (int i = 0; i < _flesh.Count; i++)
+        {
+            var jiggle = _flesh[i];
+            if (jiggle != null && jiggle.isActiveAndEnabled)
+                jiggle.ReleaseLayer();
+        }
+    }
+
     internal FleshBone FindEditorBone(Transform target)
     {
         for (int i = 0; i < _flesh.Count; i++)

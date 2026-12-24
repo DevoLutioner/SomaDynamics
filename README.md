@@ -1,4 +1,4 @@
-# Soma Dynamics｜形体动力学控制器 v2.3.0.20
+# Soma Dynamics｜形体动力学控制器 v2.3.0.21
 
 Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）的统一形体
 物理控制器，分别提供匹配游戏的安装包，管理大腿、手臂、腹部、胸部和臀部。
@@ -8,6 +8,12 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 配置和现有安装。
 
 大腿、手臂和腹部现在以固定 60 Hz 积分。强度 0 清除这三个部位的摆动；动作响应 0 保留重力。胸臀继续使用游戏原生碰撞链，可在高级面板查看并接管实际骨骼系数。
+
+## 2.3.0.21 更新
+
+- 按 `Insert` 打开面板，点击标题栏的语言按钮，可切换 **简体中文 / 日本語 / 한국어 / English**。选择自动保存在本机，未载入角色时也可更改。
+- 面板背景使用液态玻璃效果。独立版在窗口打开时使用 GPU 高斯模糊，安装了 StudioUIBus 与 StudioDesign 并启用共享玻璃时跟随总线。
+- 修复 [#22](https://github.com/DevoLutioner/SomaDynamics/issues/22)。在 CharaStudio 拖动乳头滑条或播放对应的 Timeline 关键帧时，四肢和腹部不会因反复刷新体型而累积物理偏移。同步刷新及暂停期间的刷新也受保护。
 
 ## 2.3.0.20 更新
 
@@ -63,12 +69,12 @@ Soma Dynamics 是 Koikatu / Koikatsu Party（KK）与 Koikatsu Sunshine（KKS）
 
 [使用教程](docs/USER_GUIDE.zh-CN.md) 介绍首次安装、BPC 迁移、MMD 配套和故障排查。
 
-从 [Soma Dynamics 2.3.0.20 发布页](https://github.com/DevoLutioner/SomaDynamics/releases/tag/v2.3.0.20) 下载匹配游戏的安装包。
+从 [Soma Dynamics 发布页](https://github.com/DevoLutioner/SomaDynamics/releases) 下载匹配游戏的安装包。
 
 | 游戏 | 安装包 | 游戏内需要的依赖 |
 | --- | --- | --- |
-| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.3.0.20.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
-| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.3.0.20.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
+| Koikatu / Koikatsu Party（KK） | `SomaDynamics_2.3.0.21.zip` | `KKAPI.dll`、`KK_BepisPlugins/ExtensibleSaveFormat.dll` |
+| Koikatsu Sunshine（KKS） | `SomaDynamics_KKS_2.3.0.21.zip` | `KKSAPI.dll`、`KKS_BepisPlugins/KKS_ExtensibleSaveFormat.dll` |
 
 两版都需要 BepInEx 5，沿用同一插件 GUID 与卡片扩展数据格式。DLL 必须匹配游戏；
 把 KK 包或 DLL 改名为 KKS 不能转换版本。
@@ -171,7 +177,7 @@ BPC 开发术语。完成迁移后，不需要同时启用以下旧插件：
 
 ## 兼容与数据版本
 
-- 插件版本：`2.3.0.20`
+- 插件版本：`2.3.0.21`
 - 卡片数据版本：`61`
 - XML 版本：`5`
 - GUID：`codex.koikatumanager.thighphysicscontroller`
@@ -200,11 +206,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\Build-ThighPhysicsCo
 
 KK 产物：
 
-- `packaging\SomaDynamics_2.3.0.20\`
-- `packaging\SomaDynamics_2.3.0.20.zip`
-- `packaging\SomaDynamics_2.3.0.20.zip.sha256`
+- `packaging\SomaDynamics_2.3.0.21\`
+- `packaging\SomaDynamics_2.3.0.21.zip`
+- `packaging\SomaDynamics_2.3.0.21.zip.sha256`
 
-KKS 产物使用 `SomaDynamics_KKS_2.3.0.20` 前缀，具有相同的目录、ZIP 和 SHA-256 文件结构。
+KKS 产物使用 `SomaDynamics_KKS_2.3.0.21` 前缀，具有相同的目录、ZIP 和 SHA-256 文件结构。
 
 Issue #15 的失败对照、实际 KKS Unity 加载结果及验证范围见
 [`docs/ISSUE-15-VALIDATION.md`](docs/ISSUE-15-VALIDATION.md)。

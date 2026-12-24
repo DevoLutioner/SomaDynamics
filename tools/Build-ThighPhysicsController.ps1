@@ -6,7 +6,7 @@
     [string]$Configuration = 'Release',
 
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
-    [string]$Version = '2.3.0.20',
+    [string]$Version = '2.3.0.21',
 
     [string]$GameRoot = '',
 
@@ -183,6 +183,7 @@ function Test-DllMarker {
 
 $dllBytes = [IO.File]::ReadAllBytes((Join-Path $pluginDir 'ThighPhysicsController.dll'))
 foreach ($marker in @($Version, 'Soma Dynamics', 'DrawWholeBodyPanel', 'EditorPose', 'FleshLocalLayer', 'SomaCardEdits', 'CalibrateLegPose', 'SomaGround',
+        'ShapeBodyPatch', 'UpdateShapeBodyCalcForce', 'ReleasePhysicsLayer', 'SomaLanguage', 'SomaPanelGlass',
         'NativeDynamicBoneBridge', 'BeginOverride', 'Low', 'Medium', 'High', 'MotionGain', 'EnsureXml',
         'RotCalc', 'Remember per-character settings', 'Auto fix spring drift', 'Breast', 'Butt',
         'FPC_NATIVE_GUARD', 'FPC_PRESET_APPLY', 'SOMA_POSE_REBASE', 'SOMA_SCENE_REBASE',

@@ -3,6 +3,7 @@ using BepInEx.Configuration;
 using UnityEngine;
 
 using static ThighPhysicsController.SomaPanelUnits;
+using static ThighPhysicsController.SomaLanguage;
 namespace ThighPhysicsController;
 
 // Rasterize glyphs at the requested pixel size. Scaling a 15 px font atlas via GUI.matrix
@@ -66,9 +67,13 @@ public partial class ThighPhysicsControllerPlugin
     private bool _panelMeasured;
     private bool _autoZoom;
     private float _viewWidth, _viewHeight;
-    private static readonly GUIContent ZoomOut = new GUIContent("−", "缩小整个面板，包括文字和控件。");
-    private static readonly GUIContent ZoomIn = new GUIContent("+", "放大整个面板，包括文字和控件。");
-    private readonly GUIContent _zoomButton = new GUIContent("", "点击恢复自动缩放。4K 自动使用 200%，手动倍率会单独保存。");
+    private ConfigEntry<PanelLanguage> _panelLanguage;
+    private bool _languageMenu;
+    private Font _panelFont;
+    private readonly GUIContent _languageButton = new GUIContent();
+    private readonly GUIContent _zoomOut = new GUIContent("−");
+    private readonly GUIContent _zoomIn = new GUIContent("+");
+    private readonly GUIContent _zoomButton = new GUIContent();
     private Vector2 _resizeStartMouse, _resizeStartSize;
     private int _resizeControl;
     private GUIStyle _resizeGrip;
@@ -81,6 +86,8 @@ public partial class ThighPhysicsControllerPlugin
     private void ReleasePanelStyles()
     {
         if (_panelSkin != null) UnityEngine.Object.Destroy(_panelSkin);
+        if (_panelFont != null) UnityEngine.Object.Destroy(_panelFont);
+        _panelFont = null;
         foreach (Texture2D texture in _panelTextures) UnityEngine.Object.Destroy(texture);
         _panelTextures.Clear();
         _panelSkin = null;
@@ -139,7 +146,7 @@ public partial class ThighPhysicsControllerPlugin
     {
         Rect hit = ResizeGripRect(new Rect(0f, 0f, _windowRect.width, _windowRect.height));
         Rect face = new Rect(hit.x + Px(1), hit.y + Px(1), hit.width - Px(7), hit.height - Px(6));
-        GUI.Box(face, ResizeLabel, _resizeGrip);
+        GUI.Box(face, SomaPanelText.Label("调整大小"), _resizeGrip);
         if (Event.current.type != EventType.Repaint) return;
         for (int row = 0; row < 3; row++)
             for (int col = 0; col <= row; col++)
@@ -148,7 +155,7 @@ public partial class ThighPhysicsControllerPlugin
     }
 
     // Nine-slice the corners once. The switch's fixed left slice holds its track and knob.
-    private Texture2D PanelFill(Color color, int radius = 0, bool? toggle = null)
+    private Texture2D PanelFill(Color color, int radius = 0, bool? toggle = null, bool glassRim = false)
     {
         radius = Px(radius);
         int width = toggle.HasValue ? Px(38) : 2 * radius + 1;
@@ -172,7 +179,14 @@ public partial class ThighPhysicsControllerPlugin
             else if (radius > 0)
             {
                 float dx = x - radius, dy = y - radius;
-                pixel.a *= Mathf.Clamp01(radius + 0.8f - Mathf.Sqrt(dx * dx + dy * dy));
+                float distance = Mathf.Sqrt(dx * dx + dy * dy);
+                if (glassRim)
+                {
+                    float light = Mathf.Clamp01(.45f + (dy - dx) * .45f / radius);
+                    float rim = Mathf.Clamp01(1f - (radius - distance) / Px(2));
+                    pixel = Color.Lerp(pixel, Color.white, (.12f + .48f * light) * rim);
+                }
+                pixel.a *= Mathf.Clamp01(radius + 0.8f - distance);
             }
             texture.SetPixel(x, y, pixel);
         }
@@ -204,15 +218,26 @@ public partial class ThighPhysicsControllerPlugin
     {
         _panelSkin = UnityEngine.Object.Instantiate(GUI.skin);
         _panelSkin.hideFlags = HideFlags.HideAndDontSave;
+        // Use the selected script first, with fallbacks for language names and character names.
+        string primary = Current == PanelLanguage.Korean ? "Malgun Gothic" :
+            Current == PanelLanguage.Japanese ? "Yu Gothic" :
+            Current == PanelLanguage.English ? "Segoe UI" : "Microsoft YaHei";
+        _panelFont = Font.CreateDynamicFontFromOSFont(new[] {
+            primary, "Microsoft YaHei", "Yu Gothic", "MS Gothic", "Malgun Gothic",
+            "Noto Sans CJK SC", "Noto Sans CJK JP", "Noto Sans CJK KR", "Arial"
+        }, SomaPanelTheme.BodySize);
+        if (_panelFont != null) _panelSkin.font = _panelFont;
         Color text = SomaPanelTheme.Text, muted = SomaPanelTheme.Muted;
         Color accent = SomaPanelTheme.Accent, ink = SomaPanelTheme.Window;
-        Texture2D surface = PanelFill(ink, 9), card = PanelFill(SomaPanelTheme.Card, 6);
+        // A translucent theme must not leak unblurred scene details through the glass.
+        ink.a = 1f;
+        Texture2D surface = PanelFill(ink, 12, glassRim: true), card = PanelFill(SomaPanelTheme.Card, 6);
         Texture2D tile = PanelFill(SomaPanelTheme.Panel, 5), highlight = PanelFill(SomaPanelTheme.Selected, 5);
         Texture2D hover = PanelFill(SomaPanelTheme.Border, 5), selected = PanelFill(accent, 5);
         _trackBase = PanelFill(SomaPanelTheme.Border);
         _trackFill = PanelFill(accent);
         _windowStyle = new GUIStyle {
-            border = Insets(9, 9, 9, 9), padding = Insets(14, 14, 10, 58)
+            border = Insets(12, 12, 12, 12), padding = Insets(14, 14, 10, 58)
         };
         StyleStates(_windowStyle, surface, surface, surface, text, text);
         _panelSkin.label = new GUIStyle(_panelSkin.label) {
@@ -292,21 +317,56 @@ public partial class ThighPhysicsControllerPlugin
         _panelSkin.horizontalScrollbarRightButton = new GUIStyle();
     }
 
+    // Apply changes on Layout so all subsequent IMGUI events use the same labels and sizes.
+    private void UpdatePanelLanguage()
+    {
+        PanelLanguage language = ResolveLanguage(_panelLanguage.Value);
+        if (_panelMeasured && Current == language) return;
+        bool defaultName = _presetName == null || _presetName == Tr("我的预设.xml");
+        Current = language;
+        if (defaultName) _presetName = Tr("我的预设.xml");
+        _languageButton.text = Names[(int)Current] + "  ▾";
+        _languageButton.tooltip = Tr("切换界面语言，自动记住选择。");
+        _zoomOut.tooltip = Tr("缩小整个面板，包括文字和控件。");
+        _zoomIn.tooltip = Tr("放大整个面板，包括文字和控件。");
+        _zoomButton.tooltip = Tr("点击恢复自动缩放。4K 自动使用 200%，手动倍率会单独保存。");
+        _feedbackUntil = 0f;
+        SomaPanelText.ClearCache();
+        ReleasePanelStyles();
+        _panelMeasured = false;
+    }
 
-    private static readonly GUIContent ResizeLabel = new GUIContent("调整大小", "拖动右下角调整窗口宽高，松开后记住大小。字体大小在标题栏调节。");
+    private void DrawLanguages()
+    {
+        GUILayout.BeginHorizontal();
+        GUILayout.Label(Tr("界面语言"), _hint, GUILayout.Width(Px(88f)));
+        for (int i = 0; i < Names.Length; i++)
+        {
+            if (GUILayout.Button(Names[i], i == (int)Current ? _activeNav : _nav))
+            {
+                _panelLanguage.Value = (PanelLanguage)i;
+                _languageMenu = false;
+                GUI.FocusControl("");
+            }
+        }
+        GUILayout.EndHorizontal();
+    }
+
     private void DrawPanelTitle(string title)
     {
         GUILayout.Label(title, _heading);
         GUILayout.FlexibleSpace();
+        if (GUILayout.Button(_languageButton, _scaleButton, GUILayout.Width(Px(100f))))
+            _languageMenu = !_languageMenu;
         bool enabled = GUI.enabled;
         GUI.enabled = enabled && _zoom > SomaPanelScale.MinPercent;
-        if (GUILayout.Button(ZoomOut, _nav, GUILayout.Width(Px(34f))))
+        if (GUILayout.Button(_zoomOut, _nav, GUILayout.Width(Px(34f))))
             _panelScalePercent.Value = SomaPanelScale.Step(_zoom, -1, _scaleLimit);
         GUI.enabled = enabled;
         if (GUILayout.Button(_zoomButton, _scaleButton, GUILayout.Width(Px(100f))))
             _panelScalePercent.Value = 0;
         GUI.enabled = enabled && _zoom < _scaleLimit;
-        if (GUILayout.Button(ZoomIn, _nav, GUILayout.Width(Px(34f))))
+        if (GUILayout.Button(_zoomIn, _nav, GUILayout.Width(Px(34f))))
             _panelScalePercent.Value = SomaPanelScale.Step(_zoom, 1, _scaleLimit);
         GUI.enabled = enabled;
         GUILayout.Space(Px(9f));

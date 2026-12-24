@@ -55,12 +55,6 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
     private FleshPartId _partId = FleshPartId.Thigh;
     private int _distalIndex = 3;
 
-    // Timeline and Studio can write flesh-bone rotations in small increments.  A
-    // five-degree ownership threshold lets those writes slip under Soma's radar and
-    // makes Chain RC aim from a stale scene-load base.  Soma's own previous write is
-    // deterministic in local space, so a sub-degree tolerance is enough to separate
-    // float noise from a real external pose write.
-    private const float ExternalRotationThreshold = 0.35f;
     public void Initialize(ChaControl control, ThighParams param, FleshPartId partId)
     {
         PartId = partId;
@@ -86,7 +80,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
 
     private void RebuildSkeleton()
     {
-        ReleaseLimbLayer();
+        ReleaseLayer();
         FleshPartDef def = FleshPartDef.Get(_partId);
         _runtimeStatusLogged = false;
         _lastGamePhysics = ParamsRef != null && ParamsRef.GamePhysics;
@@ -190,25 +184,18 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             {
                 continue;
             }
+            FleshBone owner = FindTrackedBone(bone);
+            if (owner == null) continue;
+            owner.Leg = chain.Leg;
             ChainParticle particle = new ChainParticle();
             particle.Bone = bone;
-            if (IsLimb)
-            {
-                for (int n = 0; n < _bones.Count; n++)
-                    if (_bones[n].Bone == bone)
-                    {
-                        particle.LimbBone = _bones[n];
-                        _bones[n].Leg = chain.Leg;
-                        break;
-                    }
-            }
+            particle.LayerOwner = owner;
             particle.ParentBone = bone.parent;
             particle.BoneIndex = chainDef.BoneIndexes[i];
             FleshStateReset.Chain(particle);
             particle.BaseLocal = bone.localPosition;
             particle.SafeBaseLocal = bone.localPosition;
             particle.BaseRotLocal = bone.localRotation;
-            particle.LastAppliedRotLocal = Quaternion.identity;
             chain.Particles.Add(particle);
         }
         if (chain.Particles.Count >= 1)
@@ -222,22 +209,25 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
     // idempotent and also runs on every ownership boundary.
     private void Update()
     {
-        if (Time.deltaTime > 0f) ReleaseLimbLayer();
+        if (Time.deltaTime > 0f) ReleaseLayer();
     }
-    private void OnDisable() => ReleaseLimbLayer();
+    private void OnDisable() => ReleaseLayer();
 
     private bool IsLimb => _partId == FleshPartId.Thigh || _partId == FleshPartId.Arm;
 
-    private void ReleaseLimbLayer()
+    internal void ReleaseLayer()
     {
-        if (!IsLimb) return;
         for (int i = 0; i < _bones.Count; i++)
             _bones[i].Layer.Release(_bones[i].Bone);
     }
 
     internal FleshBone FindEditorBone(Transform target)
     {
-        if (!IsLimb) return null;
+        return IsLimb ? FindTrackedBone(target) : null;
+    }
+
+    private FleshBone FindTrackedBone(Transform target)
+    {
         for (int i = 0; i < _bones.Count; i++)
             if (ReferenceEquals(_bones[i].Bone, target)) return _bones[i];
         return null;
@@ -245,21 +235,21 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
 
     private void ReanchorLimb()
     {
-        ReleaseLimbLayer();
+        ReleaseLayer();
         _stepRemainder = 0d;
         for (int i = 0; i < _chains.Count; i++) ReanchorWholeChain(_chains[i]);
         for (int i = 0; i < _bones.Count; i++)
         {
             FleshBone b = _bones[i];
             if (!b.Bone) continue;
-            b.AnimatedRotLocal = b.LastSetRotLocal = b.Bone.localRotation;
+            b.AnimatedRotLocal = b.Bone.localRotation;
             FleshStateReset.Spring(b, b.Bone.localPosition);
         }
     }
 
     public void ResetState()
     {
-        ReleaseLimbLayer();
+        ReleaseLayer();
         ResetMetricWindow();
         ResetPerformanceWindow();
         _metricWarmupRemaining = 2f;
@@ -280,7 +270,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             FleshBone bone = _bones[i];
             if (!bone.Bone) continue;
             if (IsLimb)
-                bone.AnimatedRotLocal = bone.LastSetRotLocal = bone.Bone.localRotation;
+                bone.AnimatedRotLocal = bone.Bone.localRotation;
             // Note: PristineLocal/PristineRot are intentionally NOT re-captured here.
             // They are the card-default pose recorded when the bone was first added, so
             // Clear shape keeps working after switching chain/spring modes.
@@ -297,6 +287,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             ReanchorLimb();
             return;
         }
+        ReleaseLayer();
         for (int i = 0; i < _bones.Count; i++)
         {
             FleshBone bone = _bones[i];
@@ -307,7 +298,6 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             bone.Bone.localPosition = bone.PristineLocal;
             bone.Bone.localRotation = bone.PristineRot;
             bone.AnimatedRotLocal = bone.PristineRot;
-            bone.LastSetRotLocal = bone.PristineRot;
             FleshStateReset.Spring(bone, bone.PristineLocal);
         }
         // Rebuild chains AFTER restoring the pristine pose, otherwise the chain
@@ -401,6 +391,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
     private void RemoveOwnedChainDeformation()
     {
         if (IsLimb) { ReanchorLimb(); return; }
+        ReleaseLayer();
         if (!_chainsBuilt || _chains.Count == 0)
         {
             BuildChains();
@@ -416,27 +407,6 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                     continue;
                 }
 
-                Vector3 expectedLocal = particle.BaseLocal + particle.LastAppliedLocal;
-                if ((particle.Bone.localPosition - expectedLocal).sqrMagnitude < 0.000001f)
-                {
-                    particle.Bone.localPosition = particle.BaseLocal;
-                }
-                else
-                {
-                    // Another owner already wrote a pose. Keep it instead of forcing
-                    // the older chain base over Timeline's current value.
-                    particle.BaseLocal = particle.Bone.localPosition;
-                }
-
-                Quaternion expectedRot = particle.BaseRotLocal * particle.LastAppliedRotLocal;
-                if (Quaternion.Angle(particle.Bone.localRotation, expectedRot) < 0.5f)
-                {
-                    particle.Bone.localRotation = particle.BaseRotLocal;
-                }
-                else
-                {
-                    particle.BaseRotLocal = particle.Bone.localRotation;
-                }
                 FleshStateReset.ReanchorChain(particle);
             }
             if (chain.Anchor != null)
@@ -459,24 +429,14 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
     private void RemoveOwnedSpringDeformation()
     {
         if (IsLimb) { ReanchorLimb(); return; }
+        ReleaseLayer();
         for (int i = 0; i < _bones.Count; i++)
         {
             FleshBone flesh = _bones[i];
             if (flesh == null || flesh.Bone == null)
                 continue;
 
-            Vector3 expectedLocal = flesh.BaseLocal + flesh.LastAppliedLocal;
-            if ((flesh.Bone.localPosition - expectedLocal).sqrMagnitude < 0.000001f)
-                flesh.Bone.localPosition = flesh.BaseLocal;
-            else
-                flesh.BaseLocal = flesh.Bone.localPosition;
-
-            if (Quaternion.Angle(flesh.Bone.localRotation, flesh.LastSetRotLocal) < 0.5f)
-                flesh.Bone.localRotation = flesh.AnimatedRotLocal;
-            else
-                flesh.AnimatedRotLocal = flesh.Bone.localRotation;
-
-            flesh.LastSetRotLocal = flesh.Bone.localRotation;
+            flesh.AnimatedRotLocal = flesh.Bone.localRotation;
             FleshStateReset.Spring(flesh, flesh.Bone.localPosition);
         }
     }
@@ -547,7 +507,6 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                     bone.PristineRot = bone.Bone.localRotation;
                     bone.PristineScale = bone.Bone.localScale;
                     bone.AnimatedRotLocal = bone.PristineRot;
-                    bone.LastSetRotLocal = bone.PristineRot;
                 }
             }
             // Build after Timeline's LateUpdate-visible pose has settled. The solver
@@ -634,7 +593,6 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         flesh.PristineLocal = bone.localPosition;
         flesh.PristineRot = bone.localRotation;
         flesh.AnimatedRotLocal = bone.localRotation;
-        flesh.LastSetRotLocal = bone.localRotation;
         flesh.PristineScale = bone.localScale;
         flesh.BaseLocal = bone.localPosition;
         FleshStateReset.Spring(flesh, bone.localPosition);
@@ -698,7 +656,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
     private void LateUpdate()
     {
         StudioOrder.Prepare();
-        if (Time.deltaTime > 0f) ReleaseLimbLayer();
+        if (Time.deltaTime > 0f) ReleaseLayer();
         CheckBones();
         if (!_runtimeStatusLogged && ParamsRef != null)
         {
@@ -857,8 +815,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
         Quaternion toBody = Quaternion.Inverse(character.rotation);
         Vector3 gravity = toBody * new Vector3(0f, -ParamsRef.Gravity * 0.009f, 0f);
 
-        // Restore only our last write before sampling any child's animated base.
-        // This also makes an offset crossing zero return exactly to its base.
+        // Sample the released pose before applying any parent offsets.
         for (int i = 0; i < _bones.Count; i++)
         {
             FleshBone flesh = _bones[i];
@@ -874,24 +831,19 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             if (flesh.Parent != bone.parent)
             {
                 flesh.Parent = bone.parent;
-                flesh.AnimatedRotLocal = flesh.LastSetRotLocal = bone.localRotation;
                 FleshStateReset.Spring(flesh, bone.localPosition);
             }
             Vector3 observed = bone.localPosition;
-            if (IsLimb || (observed - (flesh.BaseLocal + flesh.LastAppliedLocal)).sqrMagnitude > 1e-10f)
+            // ReleaseLayer has removed our previous write on each owned axis.
+            if ((observed - flesh.BaseLocal).sqrMagnitude > 0.005f * 0.005f)
             {
-                if ((observed - flesh.BaseLocal).sqrMagnitude > 0.005f * 0.005f)
-                {
-                    _metricReanchors++;
-                    flesh.LastReanchorTime = _time;
-                    FleshStateReset.Spring(flesh, observed);
-                }
-                flesh.BaseLocal = observed;
+                _metricReanchors++;
+                flesh.LastReanchorTime = _time;
+                FleshStateReset.Spring(flesh, observed);
             }
-            if (IsLimb || Quaternion.Angle(bone.localRotation, flesh.LastSetRotLocal) > ExternalRotationThreshold)
-                flesh.AnimatedRotLocal = bone.localRotation;
-            // For limbs the last output has already been removed. An observed
-            // difference is authored motion, not drift towards the card pose.
+            flesh.BaseLocal = observed;
+            flesh.AnimatedRotLocal = bone.localRotation;
+            // Only the belly retains the card-pose drift watchdog.
             if (!IsLimb && ThighPhysicsControllerPlugin.AutoFixSpringDrift.Value &&
                 (flesh.BaseLocal - flesh.PristineLocal).sqrMagnitude > 0.005f * 0.005f &&
                 _time - flesh.LastReanchorTime > 1f)
@@ -902,8 +854,6 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             }
             else flesh.DriftWatchTime = 0f;
             bone.localPosition = flesh.BaseLocal;
-            bone.localRotation = flesh.LastSetRotLocal = flesh.AnimatedRotLocal;
-            flesh.LastAppliedLocal = Vector3.zero;
             flesh.PhysicsActive = true;
         }
 
@@ -1003,7 +953,6 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                 flesh.LastApplied = character.InverseTransformDirection(flesh.Bone.position - flesh.Parent.TransformPoint(flesh.BaseLocal));
             }
             if (IsNan(flesh.Bone.localPosition)) { ResetFleshBoneState(flesh); continue; }
-            flesh.LastAppliedLocal = flesh.Bone.localPosition - flesh.BaseLocal;
             if (_collectMetricsThisFrame) RecordMetric(flesh.LastApplied);
         }
 
@@ -1037,8 +986,7 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                     flesh.Bone.localRotation, flesh.BoneIndex);
             }
             if (IsBadQuat(flesh.Bone.localRotation)) ResetFleshBoneState(flesh);
-            else if (IsLimb) flesh.Layer.Record(flesh.Bone, flesh.Parent, flesh.BaseLocal, flesh.AnimatedRotLocal);
-            flesh.LastSetRotLocal = flesh.Bone.localRotation;
+            else flesh.Layer.Record(flesh.Bone, flesh.Parent, flesh.BaseLocal, flesh.AnimatedRotLocal);
         }
         if (ThighPhysicsControllerPlugin.DebugLogFlesh.Value && _time - _springLogTime >= 2f)
         {
@@ -1295,7 +1243,6 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                     p.Bone.localPosition = FleshSolverMath.ClampBellyLocal(p.SafeBaseLocal, p.BaseLocal + offset);
                     p.VisibleOffset = p.Bone.position - baseWorld;
                 }
-                p.LastAppliedLocal = p.Bone.localPosition - p.BaseLocal;
                 if (_collectMetricsThisFrame) RecordMetric(character.InverseTransformDirection(belly ? p.VisibleOffset : translation));
             }
             if (!yieldRotations && rotAmp > 0f && amp > 0f && weight > 0f)
@@ -1315,10 +1262,9 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
                     p.Bone.localRotation = p.BaseRotLocal * Quaternion.Euler(Vector3.ClampMagnitude(tilt, 20f * rotAmp));
                 }
                 if (thigh) p.Bone.localRotation = chain.Leg.ProtectRotation(p.BaseRotLocal, p.Bone.localRotation, p.BoneIndex);
-                p.LastAppliedRotLocal = Quaternion.Inverse(p.BaseRotLocal) * p.Bone.localRotation;
             }
             if (IsNan(p.Bone.localPosition) || IsBadQuat(p.Bone.localRotation)) ResetChainParticle(p);
-            else if (p.LimbBone != null) p.LimbBone.Layer.Record(p.Bone, parent, p.BaseLocal, p.BaseRotLocal);
+            else p.LayerOwner.Layer.Record(p.Bone, parent, p.BaseLocal, p.BaseRotLocal);
         }
     }
 
@@ -1349,56 +1295,26 @@ public sealed partial class ThighFleshJiggle : MonoBehaviour
             {
                 continue;
             }
-            Vector3 expectedLocal = particle.BaseLocal + particle.LastAppliedLocal;
-            if (particle.LimbBone != null || (particle.Bone.localPosition - expectedLocal).sqrMagnitude > 0.000001f)
+            Vector3 incomingLocal = particle.Bone.localPosition;
+            if ((incomingLocal - particle.BaseLocal).sqrMagnitude >
+                FleshSolverMath.ChainTeleportDistance * FleshSolverMath.ChainTeleportDistance)
+                resetRequired = true;
+            if (_partId == FleshPartId.Belly)
             {
-                Vector3 incomingLocal = particle.Bone.localPosition;
-                if ((incomingLocal - particle.BaseLocal).sqrMagnitude >
-                    FleshSolverMath.ChainTeleportDistance *
-                    FleshSolverMath.ChainTeleportDistance)
+                Vector3 safeLocal = FleshSolverMath.ClampBellyBase(particle.SafeBaseLocal, incomingLocal);
+                if ((safeLocal - incomingLocal).sqrMagnitude > 0.00000001f)
                 {
+                    // ReanchorChain must see the guarded position, too.
+                    incomingLocal = safeLocal;
+                    particle.Bone.localPosition = safeLocal;
                     resetRequired = true;
                 }
-                if (_partId == FleshPartId.Belly)
-                {
-                    Vector3 safeLocal = FleshSolverMath.ClampBellyBase(
-                        particle.SafeBaseLocal, incomingLocal);
-                    if ((safeLocal - incomingLocal).sqrMagnitude > 0.00000001f)
-                    {
-                        // Write the guarded value before re-anchoring so the reset
-                        // cannot capture the unsafe incoming position again.
-                        incomingLocal = safeLocal;
-                        particle.Bone.localPosition = safeLocal;
-                        resetRequired = true;
-                    }
-                }
-                particle.BaseLocal = incomingLocal;
             }
-            else
-            {
-                // Remove Soma's previous local offset before evaluating any child.
-                // Otherwise a deformed parent shifts/rotates the child's world base
-                // and the chain slowly feeds its own output back into its rest pose.
-                particle.Bone.localPosition = particle.BaseLocal;
-            }
-            Quaternion expectedRot = particle.BaseRotLocal * particle.LastAppliedRotLocal;
-            if (particle.LimbBone != null || Quaternion.Angle(particle.Bone.localRotation, expectedRot) >
-                ExternalRotationThreshold)
-            {
-                Quaternion incomingRot = particle.Bone.localRotation;
-                if (Quaternion.Angle(incomingRot, particle.BaseRotLocal) >
-                    FleshSolverMath.ChainTeleportAngle)
-                {
-                    resetRequired = true;
-                }
-                particle.BaseRotLocal = incomingRot;
-            }
-            else
-            {
-                particle.Bone.localRotation = particle.BaseRotLocal;
-            }
-            particle.LastAppliedLocal = Vector3.zero;
-            particle.LastAppliedRotLocal = Quaternion.identity;
+            particle.BaseLocal = incomingLocal;
+            Quaternion incomingRot = particle.Bone.localRotation;
+            if (Quaternion.Angle(incomingRot, particle.BaseRotLocal) > FleshSolverMath.ChainTeleportAngle)
+                resetRequired = true;
+            particle.BaseRotLocal = incomingRot;
         }
         return resetRequired;
     }
