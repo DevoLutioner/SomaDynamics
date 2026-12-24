@@ -16,7 +16,6 @@ internal sealed class FleshBone
     public Vector3 PristineLocal;
     public Quaternion PristineRot;
     public Quaternion AnimatedRotLocal;
-    public Quaternion LastSetRotLocal;
     public Vector3 PristineScale;
     public Vector3 BaseLocal;
     public Vector3 Offset;
@@ -35,7 +34,6 @@ internal sealed class FleshBone
     public Vector3 LastApplied;
     public Vector3 BellyRestWorld;
     public Vector3 FrameBase;
-    public Vector3 LastAppliedLocal;
     public Vector3 RotSmoothed;
     public bool PhysicsActive;
     public Quaternion PrevParentRot;
@@ -49,7 +47,7 @@ internal sealed class FleshBone
 /// <summary>Mutable Verlet state owned by the chain solver for one flesh bone.</summary>
 internal sealed class ChainParticle
 {
-    public FleshBone LimbBone;
+    public FleshBone LayerOwner;
     public Transform Bone;
     public Transform ParentBone;
     public float RestLength;
@@ -57,7 +55,6 @@ internal sealed class ChainParticle
     public Vector3 Position;
     public Vector3 PrevPosition;
     public float PreviousDt = 1f / 60f;
-    public Vector3 LastAppliedLocal;
     public Vector3 PreviousFrameBase;
     public Vector3 ThighTravel, PreviousThighTravel, ThighHistory;
     public bool HasThighTravel;
@@ -74,7 +71,6 @@ internal sealed class ChainParticle
     /// </summary>
     public Vector3 SafeBaseLocal;
     public Quaternion BaseRotLocal;
-    public Quaternion LastAppliedRotLocal;
 }
 
 /// <summary>One anchored left, right, or unpaired chain.</summary>

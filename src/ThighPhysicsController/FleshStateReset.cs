@@ -25,7 +25,6 @@ internal static class FleshStateReset
         state.FrameVelocity = state.ObservedVelocity = Vector3.zero;
         state.PreviousDt = 1f / 60f;
         state.LastApplied = Vector3.zero;
-        state.LastAppliedLocal = Vector3.zero;
         state.DriftWatchTime = 0f;
         state.PhysicsActive = false;
         state.PrevParentRot = bone.parent == null
@@ -41,8 +40,6 @@ internal static class FleshStateReset
         state.HasThighTravel = false;
         state.Output = state.PreviousOutput = state.FilterInput = Vector3.zero;
         state.PreviousDt = 1f / 60f;
-        state.LastAppliedLocal = Vector3.zero;
-        state.LastAppliedRotLocal = Quaternion.identity;
     }
 
     public static Vector3 ReanchorChain(ChainParticle state)
@@ -61,8 +58,6 @@ internal static class FleshStateReset
         state.HasThighTravel = false;
         state.Output = state.PreviousOutput = state.FilterInput = Vector3.zero;
         state.PreviousDt = 1f / 60f;
-        state.LastAppliedLocal = Vector3.zero;
-        state.LastAppliedRotLocal = Quaternion.identity;
         return worldBase;
     }
 }

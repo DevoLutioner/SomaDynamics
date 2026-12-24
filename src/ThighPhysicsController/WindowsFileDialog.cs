@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using static ThighPhysicsController.SomaLanguage;
 
 namespace ThighPhysicsController;
 
@@ -72,10 +73,10 @@ internal static class WindowsFileDialog
         OpenFileName ofn = new OpenFileName();
         ofn.lStructSize = Marshal.SizeOf(typeof(OpenFileName));
         ofn.hwndOwner = GetActiveWindow();
-        ofn.lpstrFilter = "身体物理预设 (*.xml)\0*.xml\0所有文件 (*.*)\0*.*\0";
+        ofn.lpstrFilter = Tr("身体物理预设") + " (*.xml)\0*.xml\0" + Tr("所有文件") + " (*.*)\0*.*\0";
         ofn.nFilterIndex = 1;
         ofn.lpstrInitialDir = initialDirectory;
-        ofn.lpstrTitle = isSave ? "导出身体物理预设" : "打开身体物理预设";
+        ofn.lpstrTitle = Tr(isSave ? "导出身体物理预设" : "打开身体物理预设");
         ofn.Flags = OfnExplorer | OfnHideReadOnly | OfnPathMustExist |
                     (isSave ? OfnOverwritePrompt : OfnFileMustExist);
         ofn.lpstrDefExt = isSave ? "xml" : null;

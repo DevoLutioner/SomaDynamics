@@ -44,6 +44,8 @@ internal static partial class Program
         Run("Editor originals survive repeated arm edits and solver changes", ArmEditorSnapshots);
         Run("Deep knee flexion bounds axial travel and leaves transverse motion at both scales", LegFlexionEnvelope);
         Run("Moving shape refresh never latches an intermediate scale", MovingShape);
+        RegisterShapeBodyTests();
+        Run("panel languages switch labels, help and numeric formats together", PanelLanguages);
         Run("delayed skeleton can recover on explicit reset", DelayedSkeleton);
         Run("inactive skeleton retries remain bounded and recover", InactiveSkeleton);
         Run("BP protection leaves the other side active", OtherSide);
@@ -56,6 +58,27 @@ internal static partial class Program
         RegisterMotionTests();
         Console.WriteLine(_failures == 0 ? "PASS RuntimeIntegration.Tests" : "FAIL RuntimeIntegration.Tests (" + _failures + " cases)");
         return _failures == 0 ? 0 : 1;
+    }
+
+    private static void PanelLanguages()
+    {
+        var saved = SomaLanguage.Current;
+        try
+        {
+            Assert(SomaLanguage.ResolveLanguage((PanelLanguage)99) == PanelLanguage.SimplifiedChinese,
+                "invalid language should fall back to Chinese");
+            string[] expected = { "大腿", "太もも", "허벅지", "Thighs" };
+            foreach (PanelLanguage language in Enum.GetValues<PanelLanguage>())
+            {
+                SomaLanguage.Current = SomaLanguage.ResolveLanguage(language);
+                Assert(SomaLanguage.Tr("大腿") == expected[(int)language], "wrong language for " + language);
+                Assert(SomaLanguage.Tip("动作响应").Length > 0, "missing motion tooltip");
+                string range = string.Format(SomaLanguage.Tr("范围 {0} 至 {1}。"), -2, 3);
+                Assert(range.Contains("-2") && range.Contains("3"), "missing numeric bounds");
+                Assert(SomaLanguage.Tr("unmapped") == "unmapped", "missing fallback");
+            }
+        }
+        finally { SomaLanguage.Current = saved; }
     }
 
     private static void Run(string name, Action test)
